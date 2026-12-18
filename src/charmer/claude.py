@@ -50,7 +50,7 @@ def _ready(file, wanted, full):
 def verify(full=False):
     wanted = pin()
     if not _ready(path(wanted), wanted, full):
-        raise CharmerError(f"charmer needs its own copy of Claude Code {wanted.version}.", "Run: charmer claude")
+        raise CharmerError(f"charmer needs its own copy of Claude Code {wanted.version}", "charmer claude")
 
 
 def _local(version):
@@ -65,7 +65,7 @@ def _local(version):
 def _fetch(wanted, part, confirm, progress):
     question = f"Download Claude Code {wanted.version}, {wanted.size / 1e6:.0f} MB, from downloads.claude.ai?"
     if not confirm or not confirm(question):
-        raise CharmerError("Claude Code was not downloaded.", "Run: charmer claude --from FILE")
+        raise CharmerError("the Claude Code download was cancelled", "charmer claude --from FILE")
     url = f"https://downloads.claude.ai/claude-code-releases/{wanted.version}/{host()}/claude"
     for attempt in range(3):
         try:
@@ -80,7 +80,7 @@ def ensure(source=None, confirm=None, *, wanted=None, progress=None):
     wanted = wanted or pin()
     dest = path(wanted)
     if dest.parent.is_symlink() or dest.parent.parent.is_symlink():
-        raise CharmerError("The Claude Code copy folder is a link.", "Move the link aside and run: charmer claude")
+        raise CharmerError("the Claude Code copy folder is a link", "move the link aside and run charmer claude")
     util.private_dir(util.data_dir())
     with util.lock(dest.parent.parent / f".acquire-{wanted.version}.lock"):
         if source is None:
@@ -98,8 +98,8 @@ def ensure(source=None, confirm=None, *, wanted=None, progress=None):
             part.chmod(0o755)
             part.replace(dest)
         except OSError as exc:
-            raise CharmerError(f"Could not copy Claude Code: {util.clean(exc)}",
-                               "Check the file and free space.") from None
+            raise CharmerError(f"could not copy Claude Code: {util.clean(exc)}",
+                               "check the file and free space") from None
         finally:
             part.unlink(missing_ok=True)
     return dest

@@ -79,7 +79,6 @@ fetch() {
     fi
 }
 
-fetch MANIFEST.json
 fetch SHA256SUMS
 fetch SHA256SUMS.sshsig
 top=charmer-$version-$target

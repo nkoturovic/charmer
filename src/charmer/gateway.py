@@ -384,14 +384,14 @@ def _start():
     raise CharmerError("the gateway was not ready after 45 seconds", "charmer gateway logs")
 
 
-def _takeover(interactive):
+def _takeover(interactive, yes):
     from charmer import importer
 
-    if not importer.takeover(interactive):
+    if not importer.takeover(interactive, yes=yes):
         raise CharmerError("charmer 2's gateway is still running for older sessions", "run charmer once in a terminal")
 
 
-def ensure(interactive=False, *, automatic=False):
+def ensure(interactive=False, *, automatic=False, yes=False):
     history = workdir() / "starts.json"
     if not automatic and history.exists():
         util.write_json(history, [])
@@ -402,7 +402,7 @@ def ensure(interactive=False, *, automatic=False):
             return
         raise CharmerError("the gateway is not answering on the configured port", RESTART)
     if gateway:
-        _takeover(interactive)
+        _takeover(interactive, yes)
     if _listening(port):
         _taken(port)
     if automatic:
@@ -421,28 +421,32 @@ def token():
     return _read_token()
 
 
-def stop():
-    gateway = find()
-    if not gateway:
-        return
-    if gateway.kind == "charmer2":
-        return _takeover(sys.stdin.isatty())
+def terminate(proc):
     try:
-        os.kill(gateway.pid, signal.SIGTERM)
+        os.kill(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
         return
     deadline = time.monotonic() + 30
-    while find() == gateway:
+    while find() == proc:
         if time.monotonic() >= deadline:
             raise CharmerError("the gateway did not stop after 30 seconds", "charmer gateway status")
         time.sleep(0.1)
 
 
-def restart(new_token=False):
-    stop()
+def stop(yes=False):
+    gateway = find()
+    if not gateway:
+        return
+    if gateway.kind == "charmer2":
+        return _takeover(sys.stdin.isatty(), yes)
+    terminate(gateway)
+
+
+def restart(new_token=False, yes=False):
+    stop(yes=yes)
     if new_token:
         util.write_private(token_path(), secrets.token_hex(32) + "\n")
-    ensure()
+    ensure(yes=yes)
 
 
 def status():

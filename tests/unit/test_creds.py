@@ -22,7 +22,7 @@ class Credentials(unittest.TestCase):
         catalog.config.return_value = self.config
         catalog.edit_config.return_value = nullcontext(self.config)
         self.gateway = self.enterContext(patch.object(charmer, "gateway", Mock(), create=True))
-        self.gateway.workdir.return_value = util.state_dir() / "gateway"
+        self.gateway.workdir.return_value = util.private_dir(util.state_dir() / "gateway")
         self.auth = util.private_dir(util.data_dir() / "auth")
         self.record = self.auth / "codex-one.json"
 
@@ -136,12 +136,11 @@ class Credentials(unittest.TestCase):
         creds.record_consent("codex")
         with patch.dict(os.environ, CLAUDECODE="1"), self.assertRaises(CharmerError):
             creds.sign_in("codex")
-        self.gateway.workdir.return_value = util.state_dir() / "gateway\x1b"
-        (util.private_dir(self.gateway.workdir()) / ".env").touch()
-        with self.assertRaisesRegex(CharmerError, r"\.env") as error:
-            creds.sign_in("codex")
-        self.assertNotIn("\x1b", error.exception.fix)
         self.gateway.login_argv.assert_not_called()
+        self.gateway.login_argv.side_effect = CharmerError("the gateway would load a .env file")
+        with self.assertRaisesRegex(CharmerError, r"\.env"):
+            creds.sign_in("codex")
+        self.gateway.login_argv.assert_called_once_with("codex", False)
         self.gateway.apply.assert_not_called()
 
     def login(self, action, code=0):

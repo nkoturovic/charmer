@@ -3,13 +3,14 @@ import io
 import os
 import shutil
 import signal
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import charmer
-from charmer import catalog, gateway, importer, util
+from charmer import catalog, gateway, importer, update, util
 
 FIXTURE = Path(__file__).parent / "fixtures/home-2.6.1"
 
@@ -130,6 +131,16 @@ class ImportTest(unittest.TestCase):
         self.assertNotIn("key_name", cat.providers["local"])
         self.assertEqual(cat.models["custom-small"]["provider"], "openai")
 
+    def test_keyed_http_provider_and_its_lines_are_skipped_with_a_fix(self):
+        doc = util.read_json(FIXTURE / ".config/charmer/providers.d/workshop.json")
+        doc["provider"]["base_url"] = "http://box.lan"
+        util.write_json(self.cfg / "providers.d/workshop.json", doc)
+        summary = importer.run()["summary"]
+        self.assertIn("workshop: use https, or no key", summary)
+        self.assertNotIn("workshop.json", summary)
+        self.assertNotIn("workshop", catalog.config()["providers"])
+        self.assertNotIn("custom-lab", catalog.config()["models"])
+
     def test_old_port(self):
         util.write_private(self.cfg / "config.yaml", "not opened")
         importer.run()
@@ -167,8 +178,20 @@ class ImportTest(unittest.TestCase):
 
 class TakeoverTest(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, HOME=self.enterContext(tempfile.TemporaryDirectory())))
-        self.run_unit = self.enterContext(patch("subprocess.run"))
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, HOME=home, PATH=f"{home}/bin"))
+        manager = util.home() / "bin/systemctl"
+        util.write_private(manager, '''#!/bin/sh
+echo "$*" >> "$HOME/calls"
+case "$2" in
+    is-enabled) [ "$ENABLED" = yes ] ;;
+    is-active) [ "$ACTIVE" = yes ] ;;
+    disable|enable|start) exit 0 ;;
+    *) exit 1 ;;
+esac
+''')
+        manager.chmod(0o700)
+        self.calls = util.home() / "calls"
         self.kill = self.enterContext(patch("os.kill"))
         self.confirm = self.enterContext(patch.object(charmer, "tui", create=True)).confirm
         binary = util.install_root() / "versions/2.6.1/libexec/charmer/cli-proxy-api"
@@ -179,7 +202,6 @@ class TakeoverTest(unittest.TestCase):
 
     def test_live_sessions_and_hold(self):
         util.write_private(self.unit, "unit")
-        self.run_unit.return_value.returncode = 0
         util.write_json(gateway.workdir() / "persistence-hold.json", {"holds": [{"instance": "example"}]})
         for name, helper in (("older", "charmer-gateway-token"), ("newer", "charmer token")):
             folder = util.state_dir() / "scopes" / name
@@ -193,36 +215,68 @@ class TakeoverTest(unittest.TestCase):
         self.assertIn("older", self.confirm.call_args.args[1])
         self.assertIn("unsaved sign-in", self.confirm.call_args.args[1])
         self.kill.assert_not_called()
-        self.run_unit.assert_not_called()
+        self.assertFalse(self.calls.exists())
         self.confirm.return_value = True
         self.assertTrue(importer.takeover(True))
-        self.run_unit.assert_called_once_with(["systemctl", "--user", "disable", "--now", self.unit.name], capture_output=True)
+        self.assertIn("--user disable --now " + self.unit.name, self.calls.read_text())
         self.kill.assert_called_once_with(123, signal.SIGTERM)
-        self.assertTrue(catalog.config()["imported"]["unit_disabled"])
+
+    def test_yes_answers_even_without_a_terminal_and_still_warns(self):
+        folder = util.state_dir() / "scopes/older"
+        util.write_json(folder / "settings.json", {"apiKeyHelper": "charmer-gateway-token"})
+        util.write_json(gateway.workdir() / "persistence-hold.json", {"holds": [1]})
+        pid = self.enterContext(patch.object(util, "session_pid", return_value=456))
+        with patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertTrue(importer.takeover(False, yes=True))
+        pid.assert_called_once_with(folder)
+        self.confirm.assert_not_called()
+        self.assertIn("unsaved sign-in", err.getvalue())
+        self.kill.assert_called_once_with(123, signal.SIGTERM)
+
+    def test_rollback_restores_only_the_unit_states_changed_by_takeover(self):
+        util.write_private(self.unit, "unit")
+        root = util.install_root()
+        for version in ("2.6.1", "3.0.0"):
+            util.write_json(root / "versions" / version / "MANIFEST.json", dict(version=version, target="test"))
+        for enabled, active, restore in (("no", "yes", ["start"]), ("yes", "no", ["enable"]),
+                                         ("yes", "yes", ["enable", "start"]), ("no", "no", [])):
+            with self.subTest(enabled=enabled, active=active), patch.dict(os.environ, ENABLED=enabled, ACTIVE=active):
+                update._switch(root, "2.6.1", "3.0.0")
+                self.calls.write_text("")
+                self.assertTrue(importer.takeover(False))
+                update.rollback(lambda _: True)
+                calls = ["is-enabled", "is-active", "disable --now", *restore]
+                self.assertEqual(self.calls.read_text().splitlines(), [f"--user {cmd} {self.unit.name}" for cmd in calls])
 
     def test_no_unit(self):
         util.write_json(gateway.workdir() / "persistence-hold.json", {"holds": [1]})
+        old = gateway.find()
+        terminate = self.enterContext(patch.object(gateway, "terminate", wraps=gateway.terminate))
         with patch("sys.stderr", new_callable=io.StringIO) as err:
             self.assertTrue(importer.takeover(False))
+        terminate.assert_called_once_with(old)
         self.assertIn("unsaved sign-in", err.getvalue())
-        self.run_unit.assert_not_called()
+        self.assertFalse(self.calls.exists())
         self.confirm.assert_not_called()
         self.kill.assert_called_once_with(123, signal.SIGTERM)
 
     def test_process_replaced_during_disable(self):
         util.write_private(self.unit, "unit")
 
-        def replace(*args, **kwargs):
-            self.processes[0][2][2] = str(gateway.config_path())
-            return self.run_unit.return_value
+        def replace(command, **kwargs):
+            if "disable" in command:
+                saved = catalog.config()["imported"]
+                self.assertTrue(saved["unit_disabled"] and saved["unit_stopped"])
+                self.processes[0][2][2] = str(gateway.config_path())
+            return subprocess.CompletedProcess(command, 0)
 
-        self.run_unit.side_effect = replace
-        self.assertTrue(importer.takeover(False))
+        with patch("subprocess.run", side_effect=replace):
+            self.assertTrue(importer.takeover(False))
         self.kill.assert_not_called()
 
     def test_no_manager_and_timeout(self):
         util.write_private(self.unit, "unit")
-        self.run_unit.side_effect = FileNotFoundError
+        self.enterContext(patch.dict(os.environ, PATH=str(util.home())))
         self.kill.side_effect = None
         with patch("time.monotonic", side_effect=[0, 30]), self.assertRaisesRegex(util.CharmerError, "30 seconds"):
             importer.takeover(False)

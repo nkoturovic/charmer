@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 from contextlib import contextmanager
@@ -24,7 +25,7 @@ EXPORT = 'export PATH="$HOME/.local/bin:$PATH"'
 PATH_LINE = EXPORT + " # added by the charmer installer\n"
 PROFILES = {"bash": ".bashrc", "zsh": ".zshrc", "fish": None}
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
-RETRY = "Get a fresh copy of the release and try again."
+RETRY = "get a fresh copy of the release and try again"
 
 
 class Installed(NamedTuple):
@@ -42,7 +43,7 @@ def installed():
     root = util.install_root()
     current = util.read_json(root / "current/MANIFEST.json")
     if not current:
-        raise CharmerError("No installed charmer was found.", INSTALL)
+        raise CharmerError("charmer is not installed", INSTALL)
     previous = util.read_json(root / "previous/MANIFEST.json", {}).get("version")
     return Installed(current["version"], current["target"], previous if previous != current["version"] else None)
 
@@ -55,9 +56,9 @@ def _fetch(name, directory, version=None):
         with (Path(directory) / name).open("rb") as file:
             data = file.read((1 << 20) + 1)
     except OSError:
-        raise CharmerError(f"Could not read {name}.", "Check the release folder.") from None
+        raise CharmerError(f"could not read {name}", "check the release folder") from None
     if len(data) > 1 << 20:
-        raise CharmerError(f"{name} is too large.", RETRY)
+        raise CharmerError(f"release file {name} is too large", RETRY)
     return data
 
 
@@ -68,7 +69,7 @@ def _manifest(raw):
             return doc
     except (ValueError, TypeError, KeyError):
         pass
-    raise CharmerError("Invalid charmer release manifest.", RETRY)
+    raise CharmerError("invalid charmer release manifest", RETRY)
 
 
 def _newer(version, old):
@@ -92,7 +93,7 @@ def verify_signature(data, signature, namespace="charmer-release"):
         raise CharmerError("charmer checks updates with ssh-keygen (OpenSSH 8.1 or later); "
                            "install it, or run the installer", INSTALL)
     if result.returncode:
-        raise CharmerError("The signature did not verify. Nothing was installed.", RETRY)
+        raise CharmerError("the signature did not verify; nothing was installed", RETRY)
 
 
 def _sums(raw):
@@ -100,7 +101,7 @@ def _sums(raw):
     for line in raw.splitlines():
         entry = re.fullmatch(rb"([a-f0-9]{64})  ([a-zA-Z0-9][a-zA-Z0-9._+-]*)", line)
         if not entry or entry[2].decode() in sums:
-            raise CharmerError("Invalid release checksums.", RETRY)
+            raise CharmerError("invalid release checksums", RETRY)
         sums[entry[2].decode()] = entry[1].decode()
     return sums
 
@@ -114,14 +115,14 @@ def _verified(release, current, work):
     sums = _sums(raw)
     raw = _fetch("MANIFEST.json", directory, version)
     if hashlib.sha256(raw).hexdigest() != sums.get("MANIFEST.json"):
-        raise CharmerError("The manifest does not match the signed checksum.", RETRY)
+        raise CharmerError("the manifest does not match the signed checksum", RETRY)
     doc = _manifest(raw)
     name = f"charmer-{version}-{current.target}.tar.gz"
     asset = doc.get("assets", {}).get(name)
     if not asset or asset.get("target") != current.target or asset.get("sha256") != sums.get(name):
-        raise CharmerError(f"No matching signed bundle for {util.clean(current.target)}.", RETRY)
+        raise CharmerError(f"no matching signed bundle for {util.clean(current.target)}", RETRY)
     if doc["version"] != version or doc.get("state_format") != 4 or not _newer(version, current.version):
-        raise CharmerError("The release is not a compatible newer version.", "Run: charmer update --check")
+        raise CharmerError("the release is not a compatible newer version", "charmer update --check")
     client = doc.get("claude_code", {})
     record = client.get("platforms", {}).get(claude.host(), {})
     hashes = [asset.get(key, "") for key in ("sha256", "tar_sha256", "gateway_sha256")]
@@ -129,7 +130,7 @@ def _verified(release, current, work):
             or not re.fullmatch(VERSION, client.get("version", ""))
             or not all(re.fullmatch("[0-9a-f]{64}", h) for h in hashes + [record.get("sha256", "")])
             or not all(type(size) is int and size > 0 for size in (asset.get("size"), record.get("size")))):
-        raise CharmerError("Invalid release date, file size or checksum.", RETRY)
+        raise CharmerError("invalid release date, file size or checksum", RETRY)
     return doc, name, asset, claude.Pin(client["version"], record["sha256"], record["size"])
 
 
@@ -137,7 +138,7 @@ def _unpack(archive, folder, doc, asset):
     top = archive.name.removesuffix(".tar.gz")
     with gzip.open(archive, "rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != asset["tar_sha256"]:
-            raise CharmerError("The unpacked archive checksum differs.", RETRY)
+            raise CharmerError("the unpacked archive checksum differs", RETRY)
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
             name = member.name
@@ -145,7 +146,7 @@ def _unpack(archive, folder, doc, asset):
                 name = posixpath.normpath(posixpath.join(posixpath.dirname(name), member.linkname))
             if (member.name.split("/")[0] != top or posixpath.normpath(member.name) != member.name
                     or name.split("/")[0] != top or not (member.isfile() or member.isdir() or member.issym())):
-                raise CharmerError("The bundle contains an invalid file or link.", RETRY)
+                raise CharmerError("the bundle contains an invalid file or link", RETRY)
         tar.extractall(folder, filter="data")
     bundle = folder / top
     inner = util.read_json(bundle / "MANIFEST.json", {})
@@ -153,24 +154,24 @@ def _unpack(archive, folder, doc, asset):
     if (any(inner.get(k) != doc[k] for k in fields) or inner.get("target") != asset["target"]
             or inner.get("claude_code", {}).get("version") != doc["claude_code"]["version"]
             or inner.get("gateway", {}).get("sha256") != asset["gateway_sha256"]):
-        raise CharmerError("The bundle does not match the release manifest.", RETRY)
+        raise CharmerError("the bundle does not match the release manifest", RETRY)
     test = subprocess.run([bundle / "runtime/python/bin/python3", "-I", "-c", "print('ok')"],
                           capture_output=True, timeout=60, env={"PATH": os.defpath, "LC_ALL": "C"})
     if test.returncode or test.stdout.strip() != b"ok":
-        raise CharmerError("The new version cannot run on this computer.", RETRY)
+        raise CharmerError("the new version cannot run on this computer", RETRY)
     return bundle
 
 
 @contextmanager
 def _locked():
     if "CLAUDECODE" in os.environ or "CHARMER_MANAGED_ID" in os.environ:
-        raise CharmerError("Cannot change the installation inside a session.", "Use a separate terminal.")
+        raise CharmerError("cannot change the installation inside a session", "use a separate terminal")
     util.private_dir(util.data_dir())
     root = util.install_root()
     with util.lock(root / "install.lock"):
         pid = root / ".lock/pid"
         if pid.is_file() and pid.read_text().strip() in {str(p) for p, _, _ in util.processes()}:
-            raise CharmerError("charmer 2 is updating.", "Wait for it to finish and try again.")
+            raise CharmerError("charmer 2 is updating", "wait for it to finish and try again")
         yield root
 
 
@@ -182,7 +183,7 @@ def _staging():
         try:
             yield work
         except (OSError, tarfile.TarError, EOFError, subprocess.TimeoutExpired) as exc:
-            raise CharmerError(f"Installation failed: {util.clean(exc)}", "Check the files and free space.") from None
+            raise CharmerError(f"installation failed: {util.clean(exc)}", "check the files and free space") from None
         finally:
             shutil.rmtree(work)
 
@@ -209,7 +210,7 @@ def _publish(bundle, version):
     old = util.read_json(root / "current/MANIFEST.json", {}).get("version")
     dest = versions / version
     if dest.exists() and _in_use(dest):
-        raise CharmerError("The gateway is running from this version.", "Run: charmer gateway stop, then try again.")
+        raise CharmerError("the gateway is running from this version", "charmer gateway stop")
     os.sync()
     if dest.exists():
         dest.rename(bundle.parent / "replaced")
@@ -238,7 +239,7 @@ def apply(release, confirm, *, progress=None):
         bundle = _unpack(work / name, work / "unpacked", doc, asset)
         contract = next(bundle.glob("lib/python3*/site-packages/charmer/data/catalog/native-contract.json"), None)
         if not contract or claude.pin(contract) != wanted:
-            raise CharmerError("The Claude Code version in the bundle differs from the signed release.", RETRY)
+            raise CharmerError("the Claude Code version in the bundle differs from the signed release", RETRY)
         if changed:
             claude.ensure(wanted=wanted, confirm=lambda _: True, progress=progress)
         _publish(bundle, release.version)
@@ -249,20 +250,20 @@ def apply(release, confirm, *, progress=None):
 def _idle():
     running = [p.name for p in (util.state_dir() / "scopes").glob("*") if util.session_pid(p)]
     if running:
-        raise CharmerError(f"Sessions still running: {util.clean(', '.join(running))}", "Exit them and try again.")
+        raise CharmerError(f"sessions still running: {util.clean(', '.join(running))}", "exit them and try again")
 
 
 def _unit(*args):
     command = ["systemctl", "--user", *args, "charmer-gateway.service"]
     if shutil.which("systemctl") and subprocess.run(command, capture_output=True).returncode:
-        raise CharmerError("Could not change charmer 2's gateway service.", f"Run: {shlex.join(command)}")
+        raise CharmerError("could not change charmer 2's gateway service", shlex.join(command))
 
 
 def rollback(confirm):
     with _locked() as root:
         current, _, previous = installed()
         if not previous:
-            raise CharmerError("No previous version is installed.", "Run: charmer update --check")
+            raise CharmerError("no previous version is installed", "charmer update --check")
         legacy = previous.startswith("2.")
         plan = f"Go back to charmer {previous}?"
         if legacy:
@@ -276,9 +277,11 @@ def rollback(confirm):
             gateway.stop()
         _switch(root, current, previous)
         if legacy:
-            config = util.read_json(util.config_dir() / "charmer.json", {})
-            if config.get("imported", {}).get("unit_disabled"):
+            imported = util.read_json(util.config_dir() / "charmer.json", {}).get("imported", {})
+            if imported.get("unit_disabled"):
                 _unit("enable")
+            if imported.get("unit_stopped"):
+                _unit("start")
             return ("Run: charmer gateway restart, then charmer doctor --repair-all. "
                     "charmer update --rollback returns to charmer 3.")
         return f"Back on charmer {util.clean(previous)}. Run: charmer gateway restart"
@@ -310,7 +313,7 @@ def self_install(bundle_dir):
     shim = util.home() / ".local/bin/charmer"
     with _staging() as work:
         if (shim.exists() or shim.is_symlink()) and not _marked(shim):
-            raise CharmerError(f"{util.clean(shim)} was not written by charmer.", "Move it aside and try again.")
+            raise CharmerError(f"charmer did not write {util.clean(shim)}", "move it aside and try again")
         staged = shutil.copytree(bundle, work / "bundle", symlinks=True)
         shim.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=shim.parent) as tmp:
@@ -340,16 +343,18 @@ def _remove(path, keep=None):
         shutil.rmtree(path)
 
 
-def uninstall(keep_credentials, confirm, *, yes=False):
+def uninstall(keep_credentials, confirm, yes=False):
     from charmer import creds, gateway
     _idle()
     key = Path(os.path.abspath(creds.key_path()))
     config = util.config_dir()
     if config.is_symlink() or util.data_dir().is_symlink():
-        raise CharmerError("A charmer folder is a symbolic link.", "Move the link aside before uninstalling.")
-    print("Remove charmer, its sessions, settings and Claude Code copies. Stop the gateway.")
+        raise CharmerError("a charmer folder is a symbolic link", "move the link aside before uninstalling")
+    kept = []
+    print("Remove charmer, its sessions, settings and Claude Code copies. Stop the gateway.", file=sys.stderr)
     if not key.is_relative_to(config):
-        print(f"Keeping the external key file: {util.clean(key)}")
+        print(f"Keeping the external key file: {util.clean(key)}", file=sys.stderr)
+        kept.append(f"external key file {util.clean(key)}")
     if not yes and not confirm("Uninstall charmer?"):
         return
     if (util.home() / ".config/systemd/user/charmer-gateway.service").exists():
@@ -372,3 +377,8 @@ def uninstall(keep_credentials, confirm, *, yes=False):
     if not keep_credentials and confirm(question):
         _remove(config)
         _remove(util.data_dir() / "auth", key)
+        for path in util.data_dir().glob("auth.signed-out.*"):
+            _remove(path, key)
+    else:
+        kept.append("keys and sign-ins")
+    return "charmer is uninstalled; kept: " + (", ".join(kept) or "nothing")

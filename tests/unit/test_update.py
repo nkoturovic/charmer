@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import charmer
-from charmer import claude, net, update, util
+from charmer import claude, creds, net, update, util
 from charmer.util import CharmerError
 
 TARGET = "linux-x86_64"
@@ -117,8 +117,10 @@ class Network(Home):
 
 class Client(Home):
     def test_explicit_copy_verified_even_when_already_installed(self):
-        with self.assertRaises(CharmerError):
+        with self.assertRaises(CharmerError) as error:
             claude.verify()
+        self.assertEqual(error.exception.message, "charmer needs its own copy of Claude Code 2.1.400")
+        self.assertEqual(error.exception.fix, "charmer claude")
         owned = claude.ensure(source=write(self.home / "file", b"test"))
         self.assertEqual(owned, claude.path())
         self.assertEqual(owned.stat().st_mode & 0o777, 0o755)
@@ -148,8 +150,10 @@ class Client(Home):
         confirm.assert_not_called()
         owned.unlink()
         shutil.which.return_value = str(write(self.home / "other" / "bin", b"test"))
-        with self.assertRaises(CharmerError):
+        with self.assertRaises(CharmerError) as error:
             claude.ensure(confirm=confirm)
+        self.assertEqual(error.exception.message, "the Claude Code download was cancelled")
+        self.assertEqual(error.exception.fix, "charmer claude --from FILE")
         confirm.assert_called_once()
         self.assertFalse(owned.exists())
 
@@ -341,8 +345,10 @@ class Releases(Home):
         (self.root / "previous").unlink()
         (self.root / "previous").symlink_to("versions/3.0.0")
         self.assertIsNone(update.installed().previous)
-        with self.assertRaises(CharmerError):
+        with self.assertRaises(CharmerError) as error:
             update.rollback(lambda _: True)
+        self.assertEqual(error.exception.message, "no previous version is installed")
+        self.assertEqual(error.exception.fix, "charmer update --check")
 
     def test_legacy_rollback(self):
         self.installed("2.6.1", link="previous")
@@ -366,12 +372,14 @@ class Installation(Home):
     def setUp(self):
         super().setUp()
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.errors = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         self.bundle = self.home / "bundle"
         self.shim = self.home / ".local/bin/charmer"
         self.profile = self.home / ".bashrc"
         util.write_json(self.bundle / "MANIFEST.json", dict(manifest("3.0.0", client()), target=TARGET))
 
-    def test_installer_only_falls_back_when_verification_is_unavailable(self):
+    def test_installer_verifies_without_a_separate_manifest_and_falls_back_only_when_unavailable(self):
+        (self.bundle / "MANIFEST.json").unlink()
         commands = self.home / "bin"
         write(commands / "uname", b'#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo x86_64;; -r) echo 6;; esac\n', 0o755)
         write(commands / "getconf", b"#!/bin/sh\necho glibc 2.17\n", 0o755)
@@ -436,16 +444,42 @@ class Installation(Home):
         old = write(util.config_dir() / "config.yaml", b"test")
         profile = write(util.config_dir() / "profiles/test", b"test")
         confirm = mock.Mock(return_value=False)
-        update.uninstall(False, confirm, yes=True)
+        result = update.uninstall(False, confirm, yes=True)
+        self.assertIn("keys and sign-ins", result)
         confirm.assert_called_once()
         self.assertIn("sign-ins", confirm.call_args.args[0])
         self.assertTrue(all(p.is_file() for p in (outside, token, old, auth, foreign)))
         self.assertFalse(any(p.exists() for p in (self.shim, self.root, profile)))
         self.assertEqual(self.profile.read_text(), "# unrelated\n")
-        update.uninstall(False, lambda _: True)
+        result = update.uninstall(False, lambda _: True)
         self.assertTrue(outside.exists())
         self.assertFalse(any(p.exists() for p in (token, old, auth)))
-        self.assertIn(str(outside), self.output.getvalue())
+        self.assertEqual(result, f"charmer is uninstalled; kept: external key file {outside}")
+
+    def test_cancelled_uninstall_prints_only_the_plan_to_stderr(self):
+        self.installed()
+        self.assertIsNone(update.uninstall(False, lambda _: False))
+        self.gateway.stop.assert_not_called()
+        self.assertEqual(update.installed().version, "3.0.0")
+        self.assertEqual(self.output.getvalue(), "")
+        self.assertIn("Remove charmer", self.errors.getvalue())
+        self.assertIn(str(self.creds.key_path()), self.errors.getvalue())
+
+    def test_uninstall_removes_signed_out_accounts_only_with_explicit_confirmation(self):
+        self.creds.key_path.return_value = util.config_dir() / "secrets/provider-keys.env"
+        for pool in ("codex", "claude", "codex"):
+            write(util.data_dir() / f"auth/{pool}-test.json", b"test")
+            self.assertEqual(creds.sign_out(pool), 1)
+        backups = list(util.data_dir().glob("auth.signed-out.*"))
+        self.assertEqual(len(backups), 3)
+        result = update.uninstall(True, lambda _: True)
+        self.assertEqual(result, "charmer is uninstalled; kept: keys and sign-ins")
+        self.assertTrue(all(p.is_dir() for p in backups))
+        update.uninstall(False, lambda _: False, yes=True)
+        self.assertTrue(all(p.is_dir() for p in backups))
+        result = update.uninstall(False, lambda _: True)
+        self.assertEqual(result, "charmer is uninstalled; kept: nothing")
+        self.assertFalse(list(util.data_dir().glob("auth.signed-out.*")))
 
     def test_uninstall_refuses_running_sessions_and_honors_keep_credentials(self):
         scope = util.state_dir() / "scopes/live"
