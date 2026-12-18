@@ -12,7 +12,7 @@ from charmer.util import CharmerError
 
 class ScopeTest(unittest.TestCase):
     def setUp(self):
-        home = self.enterContext(tempfile.TemporaryDirectory())
+        home = str(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve())
         self.enterContext(patch.dict(os.environ, {"HOME": home, "CHARMER_LAUNCHER": "/opt/my tools/charmer"}, clear=True))
         self.cat = catalog.load()
         self.connected = self.cat.providers
@@ -122,6 +122,24 @@ class ScopeTest(unittest.TestCase):
         updated.lead.name = "界" * 6000
         with self.assertRaisesRegex(CharmerError, "16,384"):
             scope.rewrite_agents(self.folder, updated, self.cat, 6)
+
+    def test_linked_home_denies_both_spellings_of_protected_paths(self):
+        real = util.home() / "var/home"
+        real.mkdir(parents=True)
+        link = util.home() / "home"
+        link.symlink_to(real, target_is_directory=True)
+        os.environ["HOME"] = str(link)
+        self.folder = scope.dir_for(self.record["id"])
+        self.path = self.folder / "settings.json"
+        with catalog.edit_config() as config:
+            config["settings"]["key_file"] = "~/keys/custom.env"
+        deny = self.write()["permissions"]["deny"]
+        for prefix in ("~", f"/{link}", f"/{real}"):
+            for path in (".config/charmer/**", ".local/share/charmer/**", ".config/anthropic/**",
+                         ".claude/.credentials.json", "keys/custom.env"):
+                self.assertIn(f"Read({prefix}/{path})", deny)
+            for path in (".claude/dev-mods/**", ".local/state/charmer/**", ".config/charmer/**"):
+                self.assertIn(f"Edit({prefix}/{path})", deny)
 
     def test_permission_modes_and_deny_order(self):
         with catalog.edit_config() as config:

@@ -168,8 +168,9 @@ def _postmodel(session_id, epoch, payload):
     settings = util.read_json(util.home() / ".claude/settings.json", {})
     if settings.get("model") != target:
         return ""
-    if previous := payload.get("from_model"):
-        revert = f"run /model {util.clean(previous)} in plain claude"
+    previous = util.clean(payload.get("from_model") or "")
+    if previous and not previous.lower().startswith("charmer-"):
+        revert = f"run /model {previous} in plain claude"
     else:
         revert = f'remove "model": {json.dumps(target)} from ~/.claude/settings.json'
     message = (f"charmer: plain claude now starts on {util.clean(target)}. To undo this, {revert}. "
@@ -177,30 +178,24 @@ def _postmodel(session_id, epoch, payload):
     return util.dump_json({"systemMessage": message}, compact=True)
 
 
-def hook(event, session_id, epoch, payload_text):
-    try:
-        from charmer import scope
+def hook(event, session_id, epoch, payload_text) -> str:
+    from charmer import scope
 
-        _check_id(session_id)
-        payload = json.loads(payload_text)
-        folder = scope.dir_for(session_id)
-        if event == "start":
-            return _start(session_id, epoch, payload, folder), 0
-        target = payload["to_model"].lower().removesuffix("[1m]")
-        models = scope.picker_models(folder)
-        if not models or not target:
-            raise ValueError("missing model or picker")
-        allowed = target in models
-        if event == "premodel":
-            if allowed:
-                return _decision("allow", "offered in this session"), 0
-            reason = f"not offered in this session; another model needs charmer -r {session_id} with another profile"
-            return _decision("deny", reason), 0
-        if event == "postmodel" and allowed:
-            return _postmodel(session_id, epoch, payload), 0
-    except Exception:
-        # A failed hook must not interrupt a turn, or let an unchecked model through.
-        if event == "premodel":
-            reason = "charmer could not check this model switch; switch refused (fail closed). Run charmer doctor."
-            return _decision("deny", reason), 0
-    return "", 0
+    _check_id(session_id)
+    payload = json.loads(payload_text)
+    folder = scope.dir_for(session_id)
+    if event == "start":
+        return _start(session_id, epoch, payload, folder)
+    target = payload["to_model"].lower().removesuffix("[1m]")
+    models = scope.picker_models(folder)
+    if not models or not target:
+        raise ValueError("missing model or picker")
+    allowed = target in models
+    if event == "premodel":
+        if allowed:
+            return _decision("allow", "offered in this session")
+        reason = f"not offered in this session; another model needs charmer -r {session_id} with another profile"
+        return _decision("deny", reason)
+    if event == "postmodel" and allowed:
+        return _postmodel(session_id, epoch, payload)
+    return ""

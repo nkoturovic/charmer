@@ -1,6 +1,7 @@
 """The /cm skill: the record is for next time, the agent files are for now."""
 
 import re
+from contextlib import suppress
 from copy import deepcopy
 
 from charmer import catalog, creds, sessions, util
@@ -22,7 +23,7 @@ def _show(rec, folder):
     return f"{text}\nNext resume: {summary}"
 
 
-def _request(rec, words):
+def request(rec, words):
     from charmer import profiles
 
     if len(words) != 2 or words[0] not in ("set", "unset", "profile"):
@@ -32,7 +33,7 @@ def _request(rec, words):
         rec.update(profile=arg, lineup=None, lead=None)
         return profiles.get(arg), None
     slot, sep, ref = arg.partition("=")
-    if verb == "set" and not re.fullmatch(r"[a-z0-9-]+(:[a-z0-9-]+)?", ref):
+    if verb == "set" and not re.fullmatch(r"[a-z0-9.-]+(:[a-z0-9-]+)?", ref):
         raise CharmerError("expected a model", "use /cm set ROLE=MODEL[:EFFORT]")
     doc = deepcopy(profiles.get(rec["profile"])) if rec["profile"] else rec["lineup"]
     doc.pop("seed", None)
@@ -75,20 +76,24 @@ def _active(folder, cat, lead):
 def _change(rec, folder, words):
     from charmer import profiles, scope
 
-    lead = rec["lead"]
-    doc, role = _request(rec, words)
     cat = catalog.load()
     connected = creds.connected(cat)
+    switched = rec["lead"]
+    previous = None
+    with suppress(CharmerError):  # A new profile can replace one that no longer works.
+        previous = profiles.for_record(rec, cat, connected).lead
+    doc, role = request(rec, words)
     target = profiles.evaluate(doc, cat, connected, rec["profile"])
-    later = [] if role else ["lead, native agents, workflows and window"]
+    later = []
     updated = ""
     if role == "lead":
         later.append(role)
     elif not rec["no_subagents"]:
         settings = util.read_json(folder / "settings.json")
-        live = _active(folder, cat, lead or settings["model"])
-        if role and target.lead.selector == (lead or settings["model"]):
-            live["lead"] = doc["lead"]
+        lead = switched or settings["model"]
+        live = _active(folder, cat, lead)
+        if previous and previous.effort and catalog.alias(previous.selector.lower()) == catalog.alias(lead.lower()):
+            live["lead"] = f"{previous.key}:{previous.effort}"
         agents = live["agents"].copy()
         requested = doc.get("agents", {})
         for agent in [role] if role else sorted(agents.keys() | requested.keys()):
@@ -100,11 +105,14 @@ def _change(rec, folder, words):
             else:
                 later.append(agent)
         if agents != live["agents"]:
-            lineup = profiles.evaluate(dict(live, agents=agents), cat, connected)
+            profile = None if later else rec["profile"]
+            lineup = profiles.evaluate(dict(live, agents=agents), cat, connected, profile)
             rec["generation"] += 1
             scope.rewrite_agents(folder, lineup, cat, rec["generation"])
             updated = (folder / "lineup.md").read_text(encoding="utf-8").rstrip()
     sessions.save(rec)
+    if not role:
+        later.insert(0, "lead, native agents, workflows and window")
     message = f"Saved: {', '.join(later)}. Applies at the next resume: charmer -r {rec['id']}" if later else ""
     if updated:
         return (f"{updated}\n{message}\nDo not continue earlier agents.\n"
