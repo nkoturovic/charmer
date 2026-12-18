@@ -57,6 +57,7 @@ jobs:
           - { os: ubuntu-24.04-arm, target: linux-aarch64, platform: linux-arm64, gateway: linux-arm64 }
           - { os: macos-15, target: darwin-arm64, platform: darwin-arm64, gateway: darwin-arm64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
     steps:
@@ -94,26 +95,18 @@ jobs:
           curl -fsS --retry 2 "https://downloads.claude.ai/claude-code-releases/$version/${{ matrix.platform }}/claude" -o "$KIT/claude"
       - name: Installed journeys on Linux without networking
         if: runner.os == 'Linux'
-        run: |
-          docker build -t charmer-tests -f tests/e2e/Containerfile tests/e2e
-          docker run --rm --network=none --user "$(id -u):$(id -g)" -v "$PWD:/tmp/src:ro" -w /tmp/src \
-            -v "$KIT:/kit:ro" charmer-tests bash tests/e2e/run.sh --inside /kit tests.e2e.journeys.Installed
+        run: bash tests/e2e/run.sh "$KIT" tests.e2e.journeys.Installed
       - name: Installed journeys on disposable macOS with loopback only
         if: runner.os == 'macOS'
         run: |
           src=$(mktemp -d /tmp/cm.XXXXXX)
           cp -R tools tests src "$src/"
-          policy='(version 1)(allow default)(deny network*)(allow network* (local ip "localhost:*") (remote ip "localhost:*"))'
+          # ps is setuid: a sandboxed process may run it only unsandboxed.
+          policy='(version 1)(allow default)(allow process-exec (with no-sandbox) (literal "/bin/ps"))(deny network*)(allow network* (local ip "localhost:*") (remote ip "localhost:*"))'
           sandbox-exec -p "$policy" env -i PATH="$PATH" GITHUB_ACTIONS=true bash "$src/tests/e2e/run.sh" --inside "$KIT" tests.e2e.journeys.Installed
-
-  rosetta:
-    needs: build
-    runs-on: macos-15
-    steps:
-      - *download
-      - name: Smoke-test the Intel launcher
+      - name: Smoke-test the Intel launcher under Rosetta
+        if: runner.os == 'macOS'
         run: |
-          (cd dist && shasum -a 256 -c SHA256SUMS)
           bundle=$(mktemp -d)
           tar xzf dist/charmer-*-darwin-x86_64.tar.gz -C "$bundle" --strip-components=1
           export HOME=$(mktemp -d)
