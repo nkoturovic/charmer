@@ -101,7 +101,8 @@ for **yes** under **Lead**. Add `--json` for provider model IDs and defaults.
 Use the short key in a profile, `direct` or `/cm`, for example `sol:xhigh`.
 Omit the effort for the default. In a picker use Left or Right to change it.
 Higher effort can take longer and cost more. `ultracode` is for the lead
-only; with workflows off Claude Code gets `xhigh` instead.
+only; with workflows off Claude Code gets `xhigh` instead. A GPT lead on
+`ultracode` reasons at its default effort.
 
 - `haiku` is agent-only. If your plan lacks GPT-6.3 Astra, try `astra-6.2`.
 - Use a Kimi for Coding key, not a Moonshot platform key. Qwen uses Token Plan.
