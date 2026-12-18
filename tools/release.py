@@ -91,8 +91,8 @@ def check_docs(root):
 
 
 def check():
-    require(output("git", "branch", "--show-current") == "v3" and not output("git", "status", "--porcelain"),
-            "Use a clean checkout on v3")
+    require(output("git", "branch", "--show-current") == "main" and not output("git", "status", "--porcelain"),
+            "Use a clean checkout on main")
     require(re.fullmatch(update.VERSION, VERSION), "Expected a version like 3.0.0")
     tags = output("git", "ls-remote", "--refs", "--tags", "origin")
     versions = re.findall(rf"(?m)refs/tags/v({update.VERSION})$", tags)
@@ -286,11 +286,8 @@ def verify_tag(*, pushed=True):
 
 def tag(key):
     check()
-    sha = head()
-    run("git", "merge-base", "--is-ancestor", "main", sha)
-    with_key("git", "-c", "gpg.format=ssh", "-c", f"user.signingkey={key}", "tag", "-s", TAG, "-m", TITLE, sha)
+    with_key("git", "-c", "gpg.format=ssh", "-c", f"user.signingkey={key}", "tag", "-s", TAG, "-m", TITLE, head())
     verify_tag(pushed=False)
-    run("git", "branch", "-f", "main", sha)
     run("git", "push", "--atomic", "--no-follow-tags", "origin", "refs/heads/main", f"refs/tags/{TAG}")
 
 
@@ -328,6 +325,8 @@ def promote(dist, draft):
     files, _ = release_files(dist)
     if draft:
         text = notes((ROOT / "CHANGELOG.md").read_text(), date())
+        # A release page resolves relative links against itself, not the repository.
+        text = re.sub(r"\]\((?![a-z]+:|#)", f"]({update.RELEASES.removesuffix('/releases')}/blob/{TAG}/", text)
         run("gh", "release", "create", TAG, "--draft", "--verify-tag", "--title", TITLE, "--notes-file", "-",
             *files.values(), input=text, text=True)
     else:
