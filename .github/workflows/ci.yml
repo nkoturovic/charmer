@@ -1,0 +1,51 @@
+name: ci
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: python3 tools/test.py
+      - name: ShellCheck
+        run: |
+          dir=$(mktemp -d)
+          archive=shellcheck-v0.12.0.linux.x86_64.tar.xz
+          sha=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/$archive" -o "$dir/$archive"
+          echo "$sha  $dir/$archive" | sha256sum -c -
+          mkdir "$dir/bin"
+          tar -xJf "$dir/$archive" -C "$dir/bin" --strip-components=1 shellcheck-v0.12.0/shellcheck
+          shopt -s globstar nullglob dotglob
+          for file in packaging/**/*.sh bin/charmer; do
+            if [[ -f "$file" ]]; then
+              "$dir/bin/shellcheck" "$file"
+            fi
+          done
+      - name: Scan for credentials and private identifiers
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          IDENTIFIERS: ${{ secrets.CHARMER_PRIVATE_IDENTIFIERS }}
+        run: |
+          umask 077
+          list=$(mktemp)
+          trap 'rm -f "$list"' EXIT
+          printf '%s\n' "$IDENTIFIERS" >"$list"
+          unset IDENTIFIERS
+          export CHARMER_PRIVATE_IDENTIFIERS="$list"
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 tools/leakscan.py --range "$BASE..$HEAD"
+          else
+            python3 tools/leakscan.py --tree
+          fi
