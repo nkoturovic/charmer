@@ -442,7 +442,8 @@ def _next_lineup(ui, rec):
         return ""
     if pick == len(names):
         role = "lead"
-        if not (ref := _picker(ui, role, "Choose a lead")):
+        lead = (rec["lineup"] or profiles.get(rec["profile"])).get("lead") or ""
+        if not (ref := _picker(ui, role, "Choose a lead", lead[0] if isinstance(lead, list) else lead)):
             return ""
     elif pick > len(names):
         label = _choice("Choose an agent", [role.removeprefix("cm-") for role in ROLES])

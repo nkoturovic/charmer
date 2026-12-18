@@ -177,6 +177,8 @@ class Screens(unittest.TestCase):
         rec["lead"] = "charmer-mistral-nano-high[1m]"
         sessions.save(rec)
         self.play("se", curses.KEY_END, "\n/flash\n\nqq")
+        picker = "\n".join(next(f for f in self.win.frames if "Choose a lead" in f[0]))
+        self.assertRegex(picker, r"mistral-large\s+[\d,]+\s+medium")  # opens on the session's lead and effort
         saved = sessions.load(rec["id"])
         self.assertEqual((saved["lineup"], saved["lead"], saved["no_subagents"]), ({"agents": {}, "lead": "mistral-flash:high"}, None, True))
 
