@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from charmer import util
+from charmer import __version__, util
 from charmer.util import CharmerError
 
 SETTINGS_DEFAULTS = {
@@ -226,12 +226,17 @@ def _models(cat, custom):
         used.update(names)
 
 
-def load():
-    from charmer import discover
+def update_path():
+    return util.state_dir() / "catalog.json"
 
+
+def load():
     data = util.read_json(Path(__file__).parent / "data/catalog.json")
-    update = discover.verified_catalog()
-    if update and update["serial"] > data["serial"]:
+    # discover stores an update only after its signature verified, and doctor checks it again; checking here too
+    # would put ssh-keygen on the /cm path.
+    update = util.read_json(update_path())
+    release = ".".join(__version__.split(".")[:2])
+    if update and update["serial"] > data["serial"] and release in update.get("for", []):
         data["serial"] = update["serial"]
         for section in ("providers", "models", "aliases", "presets", "profiles", "codex", "gateway_models"):
             data[section].update(update.get(section, {}))

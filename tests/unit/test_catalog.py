@@ -7,7 +7,6 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-import charmer
 from charmer import catalog, util
 from charmer.util import CharmerError
 
@@ -20,9 +19,6 @@ class CatalogTest(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"HOME": home}))
-        discovery = self.enterContext(patch.object(charmer, "discover", create=True))
-        self.verified = discovery.verified_catalog
-        self.verified.return_value = None
         self.path = util.config_dir() / "charmer.json"
 
     def test_shipped_catalog(self):
@@ -107,16 +103,18 @@ class CatalogTest(unittest.TestCase):
                 doc["settings"][key] = value
         self.assertFalse(self.path.exists())
 
-    def test_old_catalog_ignored(self):
-        self.verified.return_value = {"serial": 1, "codex": {"version": "old"}}
-        self.assertEqual(catalog.load().codex["version"], "0.179.0")
+    def test_old_or_foreign_catalog_ignored(self):
+        for update in ({"serial": 1, "for": ["3.0"], "codex": {"version": "old"}},
+                       {"serial": 2, "for": ["2.6"], "codex": {"version": "old"}}):
+            util.write_json(catalog.update_path(), update)
+            self.assertEqual(catalog.load().codex["version"], "0.179.0")
 
     def test_merge_and_displacement(self):
-        self.verified.return_value = {
+        util.write_json(catalog.update_path(), {
             "serial": 2, "for": ["3.0"], "codex": {"version": "1.0", "user_agent": "client/1.0"},
             "providers": {"work": PROVIDER}, "models": {"fresh": dict(MODEL, provider="work")},
             "profiles": {"balanced": {"lead": "fresh"}}, "gateway_models": {"codex": [{"id": "new"}]},
-        }
+        })
         with catalog.edit_config() as doc:
             doc["providers"] = {"work": {"key_name": "WORK_KEY"}, "openai": {"via": "key"},
                                 "mistral": {"disabled": True}, "own": {**PROVIDER, "family": "local"}}
@@ -125,7 +123,6 @@ class CatalogTest(unittest.TestCase):
             doc["profiles"]["balanced"] = {"lead": "mine"}
             doc["gateway_models"] = {"codex": [{"id": "mine"}]}
         cat = catalog.load()
-        self.verified.assert_called_once_with()
         self.assertEqual((cat.serial, cat.codex["version"]), (2, "1.0"))
         self.assertEqual(cat.providers["work"]["key_name"], "WORK_KEY")
         self.assertEqual(cat.providers["openai"]["via"], "key")
