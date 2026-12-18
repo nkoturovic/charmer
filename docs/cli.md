@@ -249,7 +249,7 @@ check again. An attention finding needn't prevent launch.
 | Wrong version or command not found | Put `~/.local/bin` first on [your path](update.md#install). |
 | Download fails | Check connection, proxy, `SSL_CERT_FILE` and `SSL_CERT_DIR`. For a bad signature or hash, stop and [verify fresh files](security.md#verify-a-release). |
 | Connected but blocked | Use **d** for a connected lead. For your own server, [add a model](providers.md#your-own-server) first. |
-| Provider 401 | Check account vs key and reconnect. |
+| Provider 401 or 403 | Check account vs key and the plan, then reconnect. Claude Code retries a refusal for about four minutes, also inside agents; press **Esc** to stop. |
 | Provider 402 or 429 | Check billing (402) or wait for the rate limit to reset (429). |
 | No agents or `/cm` | Exit and repeat [folder trust](../README.md#first-run). Starting without the added folder skips both. |
 | Project agent name conflict | Rename the conflicting `cm-*` agent under the project's `.claude/agents/`. |

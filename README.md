@@ -1,7 +1,10 @@
 # charmer
 
-charmer launches Claude Code with your choice of model and effort for each
-role: Opus can lead, Sol can write code and Gemini can review it.
+charmer launches Claude Code with a team of agents, each on the model and
+effort you choose: Opus can lead, Sol can write code and Gemini can review it.
+Requests reach every provider through a local
+[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) gateway that
+charmer installs and runs with your own accounts and keys.
 
 ![charmer ready to launch a customized balanced profile: Opus leads, Sol implements and Gemini Neon reviews](docs/card.svg)
 
