@@ -1,0 +1,85 @@
+name: Pins and advisories
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: pins-and-advisories
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check versions and scan the four signed public bundles
+        shell: bash
+        run: |
+          set -eu -o pipefail
+          work=$(mktemp -d)
+          report="$RUNNER_TEMP/watch.md"
+          fetch() { curl --proto '=https' -fsSL --retry 3 "$1"; }
+          newest() { fetch "https://api.github.com/repos/$1/releases/latest" | jq -er '.tag_name'; }
+          row() {
+            [[ $2 =~ ^[0-9]+(\.[0-9]+)*$ && $3 =~ ^[0-9]+(\.[0-9]+)*$ ]]
+            local status=changed
+            if [[ $2 == "$3" ]]; then status=current; fi
+            echo "| $1 | $2 | $3 | $status |" >>"$report"
+          }
+          printf '| Component | Pin | Latest | Status |\n|---|---|---|---|\n' >"$report"
+          data=src/charmer/data
+          claude=$(fetch https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest | jq -er .version)
+          proxy=$(newest router-for-me/CLIProxyAPI)
+          go=$(fetch 'https://go.dev/dl/?mode=json' | jq -er '.[0].version')
+          python=$(newest astral-sh/python-build-standalone)
+          codex=$(fetch https://registry.npmjs.org/@openai%2fcodex/latest | jq -er .version)
+          row 'Claude Code' "$(jq -er '.verified[0].version' "$data/catalog/native-contract.json")" "$claude"
+          row CLIProxyAPI "$(jq -er .upstream.version gateway/recipe.json)" "${proxy#v}"
+          row Go "$(jq -er .go.version gateway/recipe.json)" "${go#go}"
+          row python-build-standalone "$(jq -er .release packaging/targets.json)" "$python"
+          row 'Codex CLI' "$(jq -er .codex.version "$data/catalog.json")" "$codex"
+
+          archive=$(jq -er '.go.archives["linux-amd64"].file' gateway/recipe.json)
+          hash=$(jq -er '.go.archives["linux-amd64"].sha256' gateway/recipe.json)
+          fetch "https://go.dev/dl/$archive" >"$work/go.tgz"
+          echo "$hash  $work/go.tgz" | sha256sum -c -
+          tar -C "$work" -xzf "$work/go.tgz"
+          GOTOOLCHAIN=local GOBIN="$work/bin" "$work/go/bin/go" install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          tag=$(newest "$GITHUB_REPOSITORY")
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          fetch "$base/SHA256SUMS" >"$work/sums"
+          fetch "$base/SHA256SUMS.sshsig" >"$work/sig"
+          ssh-keygen -Y verify -f "$data/release-trust/allowed_signers" -I release@charmer \
+            -n charmer-release -s "$work/sig" <"$work/sums"
+          printf '\n## Published gateways (%s)\n' "$tag" >>"$report"
+          for target in linux-x86_64 linux-aarch64 darwin-arm64 darwin-x86_64; do
+            root="charmer-${tag#v}-$target"
+            hash=$(awk -v name="$root.tar.gz" '$2==name {print $1}' "$work/sums")
+            [[ $hash =~ ^[0-9a-f]{64}$ ]]
+            fetch "$base/$root.tar.gz" >"$work/bundle"
+            echo "$hash  $work/bundle" | sha256sum -c -
+            tar -xOzf "$work/bundle" "$root/libexec/charmer/cli-proxy-api" >"$work/gateway"
+            printf '\n### %s\n```\n' "$target" >>"$report"
+            "$work/bin/govulncheck" -mode binary "$work/gateway" >>"$report" || test "$?" = 3
+            echo '```' >>"$report"
+          done
+      - name: Update one issue only after all fetches and scans succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title='Pins and advisories'
+          number=$(gh issue list --state all --search '"Pins and advisories" in:title' --json number,title \
+            --jq '[.[] | select(.title=="Pins and advisories")][0].number // empty')
+          if [ -n "$number" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F body=@"$RUNNER_TEMP/watch.md" -f state=open --silent
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/watch.md"
+          fi
