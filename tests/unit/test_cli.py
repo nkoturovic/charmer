@@ -414,6 +414,9 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.assertEqual(catalog.load().providers["openai"]["via"], "key")
         self.assertEqual(self.invoke("providers", "rm", "l", "--yes"), "Removed provider l\n")
         self.assertNotIn("l", catalog.load().providers)
+        with catalog.edit_config() as config:
+            config["providers"]["kimi"] = {"disabled": True}
+        self.assertIn("kimi Kimi disabled\n", self.invoke("providers", "list"))
         self.invoke("models", "add", "p", "wire", "--as", "m", "--name", "Mine", "--context", "200000",
                     "--efforts", "low,high", "--default-effort", "high")
         self.discover.add.assert_called_once_with("p", "wire", key="m", name="Mine", context=200000,

@@ -465,7 +465,8 @@ def _catalog(a):
                              f"{'ready' if m['ready'] else ''}")
         else:
             rows = {k: dict(name=p["name"], connection=connected.get(k)) for k, p in cat.providers.items()}
-            lines = (f"{k} {p['name']} {p['connection'] or 'not connected'}" for k, p in rows.items())
+            off = {k: "disabled" if p["disabled"] else "not connected" for k, p in cat.providers.items()}
+            lines = (f"{k} {p['name']} {p['connection'] or off[k]}" for k, p in rows.items())
         _report(a, a.command, rows, lines)
         if a.command == "models" and not a.json:
             _show_moved()

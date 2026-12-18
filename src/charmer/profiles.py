@@ -92,7 +92,7 @@ def default_name(cat, connected):
 def disconnected(cat, provider):
     p = cat.providers[provider]
     if p["disabled"]:
-        fix = f"enable {provider} in charmer.json"
+        fix = f"run charmer, press c, select {clean(p['name'])} and press Enter to enable it"
     elif p.get("via") == "account":
         pool = "claude" if p["kind"] == "claude-account" else "chatgpt"
         fix = f"charmer providers sign-in {pool}"
