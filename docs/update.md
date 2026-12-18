@@ -104,6 +104,9 @@ GPT-6.3 and `muse-contributor` Muse Ember 1.1. Check scripts against the
 
 ### Go back to 2.6.1
 
+charmer keeps one earlier version: after a later update, `--rollback`
+returns to that 3.x release, not to 2.6.1.
+
 1. Exit all sessions and unload any service you set up yourself. Run
    `charmer update --rollback` and confirm **2.6.1**. charmer stops a 3.x
    gateway, not a still-running 2.6.1 gateway. It restores the old service
