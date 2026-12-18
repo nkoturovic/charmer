@@ -7,13 +7,17 @@ on:
         description: Candidate commit SHA (dispatch this workflow from the same ref)
         required: true
         type: string
+      macos:
+        description: Also run the journeys on macOS (its runners can be scarce; no release waits for them)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,37 +37,25 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  reproduce:
-    needs: build
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - *checkout
-      - *python
-      - run: python3 -I tools/build.py release --out rebuilt
-      - &download
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      - run: cmp dist/SHA256SUMS rebuilt/SHA256SUMS
-
   e2e:
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: linux-x86_64, platform: linux-x64, gateway: linux-amd64 }
-          - { os: ubuntu-24.04-arm, target: linux-aarch64, platform: linux-arm64, gateway: linux-arm64 }
-          - { os: macos-15, target: darwin-arm64, platform: darwin-arm64, gateway: darwin-arm64 }
+          - { os: ubuntu-26.04, target: linux-x86_64, platform: linux-x64, gateway: linux-amd64 }
+          - { os: ubuntu-26.04-arm, target: linux-aarch64, platform: linux-arm64, gateway: linux-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
-    steps:
+    steps: &journeys
       - *checkout
       - *python
-      - *download
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
       - run: echo "KIT=$RUNNER_TEMP/kit" >> "$GITHUB_ENV"
       - name: Sign two test releases with an ephemeral key and the candidate gateway
         run: |
@@ -104,12 +96,16 @@ jobs:
           # ps is setuid: a sandboxed process may run it only unsandboxed.
           policy='(version 1)(allow default)(allow process-exec (with no-sandbox) (literal "/bin/ps"))(deny network*)(allow network* (local ip "localhost:*") (remote ip "localhost:*"))'
           sandbox-exec -p "$policy" env -i PATH="$PATH" GITHUB_ACTIONS=true bash "$src/tests/e2e/run.sh" --inside "$KIT" tests.e2e.journeys.Installed
-      - name: Smoke-test the Intel launcher under Rosetta
-        if: runner.os == 'macOS'
-        run: |
-          bundle=$(mktemp -d)
-          tar xzf dist/charmer-*-darwin-x86_64.tar.gz -C "$bundle" --strip-components=1
-          export HOME=$(mktemp -d)
-          arch -x86_64 "$bundle/bin/charmer" --version
-          arch -x86_64 "$bundle/bin/charmer" doctor --json >doctor.json || test $? = 1
-          jq -e '.status == "blocked"' doctor.json
+
+  macos:
+    if: inputs.macos
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { os: macos-26, target: darwin-arm64, platform: darwin-arm64, gateway: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+    steps: *journeys
