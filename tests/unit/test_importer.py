@@ -133,6 +133,14 @@ class ImportTest(unittest.TestCase):
         self.assertNotIn("key_name", cat.providers["local"])
         self.assertEqual(cat.models["custom-small"]["provider"], "openai")
 
+    def test_an_untouched_built_in_profile_needs_no_recorded_digest(self):
+        shutil.copytree(FIXTURE, self.home, dirs_exist_ok=True)
+        recorded = self.cfg / "profiles/.seed-digests.json"
+        self.assertEqual(util.read_json(recorded)["seeds"]["direct"]["digest"], "sha256:" + importer.SHIPPED["direct"])
+        recorded.unlink()  # as for profile files older than the record
+        importer.run()
+        self.assertNotIn("direct", catalog.config()["profiles"])
+
     def test_an_untouched_built_in_profile_that_charmer_3_dropped_is_kept(self):
         shutil.copytree(FIXTURE, self.home, dirs_exist_ok=True)
         folder = self.cfg / "profiles"

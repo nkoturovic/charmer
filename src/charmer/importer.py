@@ -13,6 +13,18 @@ from charmer import catalog, gateway, util
 from charmer.util import CharmerError
 
 
+# 2.6.1's own profiles. A file written before 2.6.1 recorded digests is still untouched when it matches one.
+SHIPPED = {
+    "balanced": "324cef0a018ce79356d84c0105f6f764894473b3eba1d0d0f80bde2baac5a034",
+    "claude": "21a82e9187554f0f349f388794a0bb2cdff2b84abe4338716a26e362cc191142",
+    "direct": "3c24d975659217430445c9a2fa21d419b2684e6fbe3ff27db8d7765b057bf2fd",
+    "economy": "3a97637fc07f88a90afd9065b850658d0cfc5bb8077f51315de6546f6d4fa658",
+    "max": "5a59aefe74613420c73ba62b6766bffefd804825de04b7f73149f073d36575ba",
+    "openai": "a0d8f3f2a81b2643e3f1b9a00ed4d460cb86f1bf09c4c17e5fd2f95549446234",
+    "openrouter": "9eb359e3bb1249a4e3436c5e364c75032e24fbee7d7e9d99dec0bf8681cf13a4",
+}
+
+
 def needed():
     return not (util.config_dir() / "charmer.json").exists()
 
@@ -161,7 +173,8 @@ def run():
                 elif path.parent.name == "profiles":
                     digest = hashlib.sha256(util.dump_json(doc, compact=True).rstrip().encode()).hexdigest()
                     # An untouched built-in profile is replaced by charmer 3's own, unless charmer 3 has none by that name.
-                    if name in cat.profiles and seeds.get(name, {}).get("digest") == "sha256:" + digest:
+                    untouched = digest == SHIPPED.get(name) or seeds.get(name, {}).get("digest") == "sha256:" + digest
+                    if name in cat.profiles and untouched:
                         continue
                     new["profiles"][name] = _profile(doc, bindings)
                     if name in cat.profiles:
