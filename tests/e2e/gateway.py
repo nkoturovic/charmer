@@ -1,135 +1,106 @@
-"""Set CHARMER_TEST_GATEWAY to the built binary, then run on Linux:
+"""Real gateway checks in the network-less test runner."""
 
-bwrap --unshare-net --dev-bind / / --die-with-parent python3 tools/test.py tests/e2e/gateway.py
-"""
-
-import hashlib
 import http.client
-import http.server
 import json
 import os
 import socket
 import subprocess
 import tempfile
-import threading
 import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
-HOST = "127.0.0.1"
+from charmer import catalog, gateway, util
+from tests.e2e.fixture import HOST, KEY, Server, completion, stream
+
 TOKEN = "a" * 64
-
-
-def stream(events):
-    return "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
-
-
-def completion(deltas, finish):
-    events = []
-    for delta in [{"role": "assistant"}, *deltas, {}]:
-        events.append({"id": "c1", "model": "wire-b", "object": "chat.completion.chunk",
-                       "choices": [{"index": 0, "delta": delta}]})
-    events[-1]["choices"][0]["finish_reason"] = finish
-    events.append({"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 2}})
-    return stream(events)
 
 
 def events(text):
     return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: {")]
 
 
-class Upstream(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.last = self.path, self.headers, body
-        status, payload = self.server.reply
-        sse = isinstance(payload, str)
-        data = (payload if sse else json.dumps(payload)).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "text/event-stream" if sse else "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+def routes(url, wire):
+    cat = catalog.load()
+    cat.providers = {
+        "a": dict(id="a", kind="anthropic", key_name="KEY_A", key_header="x-api-key", base_url=url,
+                  passthrough=cat.providers["anthropic"]["passthrough"], disabled=False),
+        "b": dict(id="b", kind="openai", key_name="KEY_B", base_url=url + "/v1", disabled=False),
+        "openai": dict(id="openai", kind="chatgpt-account", key=dict(name="KEY_C", base_url=url + "/v1"), disabled=False),
+    }
+    cat.models = {}
+    for key, provider, name in [("a", "a", "wire-a"), ("b", "b", "wire-b"), (wire, "openai", wire)]:
+        cat.models[key] = dict(key=key, name=name, provider=provider, wire=name, family=provider, context=500000,
+                               efforts=["low", "high"], default_effort="high", lead=True, floating=False)
+    return cat
 
 
-def config(root, port, url, server_id, wire):
+def registry(root, wire):
     entry = {"id": wire, "object": "model", "created": 1, "owned_by": "openai", "type": "openai",
              "display_name": wire, "context_length": 272000, "max_completion_tokens": 128000,
              "thinking": {"levels": ["low", "high"]}}
     catalog = root / f"models-{wire}.json"
     catalog.write_text(json.dumps({"codex-pro": [entry], "codex-team": [entry], "codex-plus": [entry]}))
-    claude = {"name": "fakeclaude", "base-url": url, "keys": [{"api-key": "fixture-a"}],
-              "headers": {"x-api-key": "fixture-a"},
-              "models": [{"name": "wire-a", "alias": "charmer-a-high", "force-mapping": True}]}
-    chat = {"name": "fakechat", "base-url": url + "/v1", "keys": [{"api-key": "fixture-b"}],
-            "models": [{"name": "wire-b", "alias": "charmer-b", "force-mapping": True,
-                        "thinking": {"levels": ["low", "high", "max"]}}]}
-    codex = {"name": "openai", "base-url": url + "/v1", "disable-image-generation": "passthrough",
-             "keys": [{"api-key": "fixture-c", "disable-codex-cloaking": True}],
-             "models": [{"name": "gpt-fixture", "alias": "charmer-c-high", "force-mapping": True,
-                         "thinking": {"levels": ["low", "high"]}}]}
-    aliases = {"codex": [{"name": wire, "alias": f"charmer-{wire}-high", "force-mapping": True, "fork": False}]}
-    rules = [{"models": [{"name": "charmer-a-high", "protocol": "claude"}], "params": {"output_config.effort": "high"}},
-             {"models": [{"name": "charmer-c-high", "protocol": "codex"}], "params": {"reasoning.effort": "high"}}]
-    doc = {"config-version": 8, "models": {"catalog": str(catalog)},
-           "server": {"server-id": server_id, "host": HOST, "port": port, "commercial-mode": True,
-                      "kv-store": {"disabled": True}, "response-compression": {"enabled": False}},
-           "management": {"allow-remote": False, "secret-key": "", "disable-control-panel": True},
-           "access": {"api-keys": [TOKEN]},
-           "routing": {"retry": {"request-retry": 0, "max-retry-credentials": 1}, "cooldown": {"disable-cooling": True}},
-           "requests": {"payload": {"override": rules}},
-           "api-keys": {"claude": [claude], "codex": [codex], "openai-compatibility": [chat]},
-           "oauth": {"auth-dir": str(root / "auth"), "model-alias": aliases,
-                     "providers": {"codex": {"header-defaults": {"user-agent": "codex-tui/0.179.0 (fixture)"}}}}}
-    sentinel = "charmer-render-" + hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()[:8]
-    doc["api-keys"]["openai-compatibility"].append({
-        "name": "charmer-render", "base-url": "http://127.0.0.1:9/v1", "keys": [],
-        "models": [{"name": "charmer-render", "alias": sentinel, "force-mapping": True}]})
-    return doc, sentinel
+    return str(catalog)
 
 
-class Gateway(unittest.TestCase):
+class GatewayCase(unittest.TestCase):
+    via = "account"
+    agents = ()
+
     def setUp(self):
         self.assertEqual({name for _, name in socket.if_nameindex()}, {"lo"}, "run with bwrap --unshare-net")
         self.binary = Path(os.environ["CHARMER_TEST_GATEWAY"]).resolve()
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.auth = self.root / "auth"
-        self.auth.mkdir(mode=0o700)
-        self.path = self.root / "gateway.json"
+        self.enterContext(patch.dict(os.environ, HOME=str(self.root), CHARMER_GATEWAY_BIN=str(self.binary)))
+        self.auth = util.private_dir(util.data_dir() / "auth")
+        self.path = gateway.config_path()
+        util.write_private(gateway.token_path(), TOKEN + "\n")
         self.server_id = str(uuid.uuid4())
         record = self.auth / "codex-pro.json"
         record.write_text(json.dumps({"type": "codex", "email": "fake@example.invalid", "plan_type": "pro",
                                       "access_token": "fake", "account_id": "fixture", "expired": "2099-01-01T00:00:00Z"}))
         record.chmod(0o600)
         self.initial_auth = {record.name: record.stat().st_mtime_ns}
-        self.up = self.enterContext(http.server.HTTPServer((HOST, 0), Upstream))
-        thread = threading.Thread(target=self.up.serve_forever, args=(0.05,))
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(self.up.shutdown)
+        self.up = self.enterContext(Server(self.root))
         with socket.socket() as sock:
             sock.bind((HOST, 0))
             self.port = sock.getsockname()[1]
-        self.write("gpt-first")
+        with catalog.edit_config() as config:
+            config["settings"].update(port=self.port, auto_refresh=False)
+        wire = "gpt-first" if self.via == "account" else "gpt-fixture"
+        self.write(wire)
         start = time.monotonic()
         self.gateway = self.start()
-        self.wait_ready("gpt-first", start + 1)
+        self.wait_ready(wire, start + 1)
 
     def write(self, wire):
-        doc, self.sentinel = config(self.root, self.port, f"http://{HOST}:{self.up.server_port}", self.server_id, wire)
-        self.raw = json.dumps(doc, sort_keys=True, indent=1).encode()
-        temp = self.path.with_suffix(".tmp")
-        temp.write_bytes(self.raw)
-        temp.chmod(0o600)
-        temp.replace(self.path)
+        self.cat = routes(self.up.url, wire)
+        for role in self.agents:
+            self.cat.models[role] = dict(self.cat.models["b"], key=role, wire="wire-" + role, lead=False)
+        keys = {"KEY_A": KEY, "KEY_B": "fixture-b", "KEY_C": "fixture-c"}
+        connected = {"a": "key", "b": "key", "openai": self.via}
+        settings = dict(port=self.port, token=TOKEN, server_id=self.server_id, catalog=registry(self.root, wire))
+        doc, self.sentinel = gateway.render(self.cat, keys, connected, settings)
+        self.raw = util.dump_json(doc).encode()
+        util.write_private(self.path, self.raw)
+
+    def tearDown(self):
+        if self.gateway.poll() is None:
+            self.gateway.terminate()
+            self.gateway.wait(timeout=10)
+        # Includes both redirected streams and any files written by the gateway itself.
+        for log in self.logs.rglob("*.log"):
+            data = log.read_bytes()
+            self.assertFalse(any(value.encode() in data for value in (KEY, "fixture-b", "fixture-c", TOKEN)),
+                             "gateway output contained a fixture credential")
 
     def start(self):
-        with (self.root / "gateway.log").open("ab") as log:
-            proc = subprocess.Popen([self.binary, "--config", self.path, "--local-model"], cwd=self.root,
+        self.logs = util.private_dir(self.root / "gateway")
+        with (self.logs / "output.log").open("ab") as log:
+            proc = subprocess.Popen([self.binary, "--config", self.path, "--local-model"], cwd=self.logs,
                                     env={"HOME": str(self.root), "PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=log)
         self.addCleanup(proc.wait)
@@ -152,7 +123,7 @@ class Gateway(unittest.TestCase):
 
     def wait_ready(self, wire, end):
         ids = set()
-        required = {self.sentinel, f"charmer-{wire}-high", "charmer-a-high", "charmer-b", "charmer-c-high"}
+        required = {self.sentinel, f"charmer-{wire}-high", "charmer-a-high", "charmer-b"}
         while time.monotonic() < end and self.gateway.poll() is None:
             try:
                 if self.call("/healthz", token=None)[0] == 200:
@@ -164,7 +135,7 @@ class Gateway(unittest.TestCase):
             except ConnectionRefusedError:
                 pass
             time.sleep(0.02)
-        self.fail(f"not ready: missing {required - ids}\n{(self.root / 'gateway.log').read_text()[-1400:]}")
+        self.fail(f"not ready: missing {required - ids}; exit={self.gateway.poll()}")
 
     def message(self, model, reply, **extra):
         self.up.reply = reply
@@ -174,6 +145,8 @@ class Gateway(unittest.TestCase):
         self.assertIsNotNone(self.up.last, response)
         return response
 
+
+class Gateway(GatewayCase):
     def test_lifecycle(self):
         self.assertEqual(self.call("/v1/models", token=None)[0], 401)
         for path in ("/v0/management/auth-files", "/v8/management/credentials"):
@@ -240,6 +213,10 @@ class Gateway(unittest.TestCase):
                 self.assertEqual(list(blocks.values()), [[f"call_{k}", f"tool_{k}", f'{{"k":"{k}"}}'] for k in "ab"], text)
                 self.assertEqual(events(text)[-2]["delta"]["stop_reason"], "tool_use")
 
+
+class CodexKey(GatewayCase):
+    via = "key"
+
     def test_codex_overflow(self):
         error = {"type": "invalid_request_error", "code": "context_length_exceeded", "message": "input too long"}
         failed = {"type": "response.failed", "response": {"error": error}}
@@ -250,7 +227,7 @@ class Gateway(unittest.TestCase):
         for streaming in (True, False):
             for status, payload in ((400, {"error": error}), (413, {"error": error}), (200, stream([failed])), (200, late)):
                 with self.subTest(streaming=streaming, status=status, payload=payload):
-                    code, text = self.message("charmer-c-high", (status, payload), stream=streaming)
+                    code, text = self.message("charmer-gpt-fixture-high", (status, payload), stream=streaming)
                     path, _, body = self.up.last
                     self.assertEqual((path, body["reasoning"]["effort"]), ("/v1/responses", "high"))
                     if streaming and payload == late:
