@@ -133,6 +133,10 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(util.read_json(self.cache)["errors"], {
             "mistral": "401", "kimi": "403", "meta": "404", "deepseek": "unreachable",
             "catalog": "could not verify a catalog update"})
+        unpublished = util.CharmerError("the server returned HTTP 404")
+        unpublished.status = 404
+        self.responses[CATALOG] = unpublished
+        self.assertNotIn("catalog", discover.refresh(force=True)["errors"])
 
     def test_error_does_not_seed_or_echo_the_key(self):
         url = self.connect("mistral", "mistral")

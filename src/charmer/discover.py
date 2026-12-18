@@ -144,8 +144,9 @@ def refresh(force=False, *, schedule=False, progress=None):
                     util.write_private(catalog.update_path(), raw)
                     cat = catalog.load()
                     gateway.apply()
-        except _ERRORS:
-            state["errors"]["catalog"] = "could not verify a catalog update"
+        except _ERRORS as exc:
+            if getattr(exc, "status", None) != 404:  # 404: no catalog update has been published.
+                state["errors"]["catalog"] = "could not verify a catalog update"
         state["catalog_serial"] = cat.serial
         seen = state.setdefault("seen", {})
         targets = state.setdefault("targets", {})
