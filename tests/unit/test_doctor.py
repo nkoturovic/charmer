@@ -147,19 +147,21 @@ class DoctorTest(unittest.TestCase):
         util.write_json(util.state_dir() / "refresh.json", {"errors": {"mistral": "401"}})
         charmer.discover.release_available.return_value = "3.0.1"
         charmer.discover.news.return_value = [self.secret]
-        charmer.sessions.every.return_value = [dict(profile=None, lineup={"lead": self.secret}, lead=None),
-                                              dict(profile="direct", lineup=None, lead="charmer-old"),
-                                              dict(profile=None, lineup={"lead": ["opus", "other"]}, lead=None)]
+        charmer.sessions.every.return_value = [
+            dict(id="s1", title=None, profile=None, lineup={"lead": self.secret}, lead=None),
+            dict(id="s2", title="Work", profile="direct", lineup=None, lead="charmer-old"),
+            dict(id="s3", title=None, profile=None, lineup={"lead": ["opus", "other"]}, lead=None)]
         checks = self.check_rows([
             ("consent", "info", None), ("listing", "attention", "charmer providers set-key mistral"),
-            ("session", "attention", "charmer -r SESSION --profile NAME"),
+            ("session", "attention", "charmer -r s2 --profile NAME"),
             ("catalog", "attention", "charmer models refresh; if this stays, remove ~/.local/state/charmer/catalog.json"),
             ("release", "info", "charmer update"),
             ("models", "info", "charmer models new")])
         charmer.discover.check_stored.assert_called_once_with()
         catalog_check = next(c for c in checks if c.id == "catalog")
         self.assertEqual(catalog_check.text, "Could not verify the saved catalog.")
-        self.assertEqual(sum(c.id == "session" for c in checks), 2)
+        self.assertEqual([c.text for c in checks if c.id == "session"],
+                         ["Session s1 lost its lead model.", "Session Work lost its lead model."])
         self.assertEqual(doctor.status(checks), "attention")
         self.assertIn("    fix: charmer models new", doctor.as_text(checks))
         charmer.profiles.evaluate.side_effect = util.CharmerError(self.secret)

@@ -183,7 +183,8 @@ def run():
             if rec["lead"]:
                 found = catalog.alias(rec["lead"]) in known
             if not found:
-                add("session", "attention", "A session lost its lead model.", "charmer -r SESSION --profile NAME")
+                add("session", "attention", f"Session {rec['title'] or rec['id'][:8]} lost its lead model.",
+                    f"charmer -r {rec['id']} --profile NAME")
         area = "Claude Code"
         if launch.trust_needed():
             add("trust", "info", "Claude Code will ask you to trust the session folder.",
