@@ -1,0 +1,165 @@
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import charmer
+from charmer import catalog, creds, lineup, sessions, util
+
+
+class LineupTest(unittest.TestCase):
+    def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.rec = sessions.new(home, profile="small")
+        self.sid = self.rec["id"]
+        self.enterContext(patch.dict(os.environ, {"HOME": home, "CHARMER_MANAGED_ID": self.sid}))
+        sessions.save(self.rec)
+        self.folder = util.state_dir() / "scopes" / self.sid
+        self.files = self.folder / ".claude/agents"
+        self.settings = self.folder / "settings.json"
+        self.scope = self.enterContext(patch.object(charmer, "scope", create=True))
+        self.scope.dir_for.return_value = self.folder
+        self.scope.rewrite_agents.side_effect = self.rewrite
+        profiles = self.enterContext(patch.object(charmer, "profiles", create=True))
+        self.docs = {
+            "small": {"seed": True, "lead": "one", "agents": {"cm-explorer": "one"}},
+            "next": {"lead": "two", "workflows": "off", "agents": {"cm-explorer": "three", "cm-reviewer": "two"}},
+        }
+        profiles.get.side_effect = self.docs.__getitem__
+        profiles.evaluate.side_effect = self.evaluate
+        models = {k: {"provider": k, "efforts": ["low", "high"], "default_effort": "low", "context": 300000}
+                  for k in ("one", "two", "three")}
+        providers = {k: {"kind": "anthropic"} for k in models}
+        cat = SimpleNamespace(models=models, providers=providers, aliases={})
+        self.enterContext(patch.object(catalog, "load", return_value=cat))
+        self.connected = dict.fromkeys(models, "key")
+        self.enterContext(patch.object(creds, "connected", return_value=self.connected))
+        util.write_json(self.settings, {"model": catalog.selector(cat, "one"),
+                                        "availableModels": catalog.all_selectors(cat, ["one", "two"])})
+        self.rewrite(self.folder, self.evaluate(self.docs["small"], cat, self.connected, "small"), cat, 1)
+        self.writes = []
+        write = util.write_private
+
+        def track(path, data):
+            self.writes.append(path.name)
+            write(path, data)
+
+        self.enterContext(patch.object(util, "write_private", side_effect=track))
+
+    def evaluate(self, doc, cat, connected, profile=None):
+        def binding(ref):
+            key, _, effort = ref.partition(":")
+            selector = catalog.selector(cat, key, effort or None)
+            return SimpleNamespace(key=key, provider=key, effort=effort or "low", selector=selector)
+
+        agents = {}
+        for role, ref in doc.get("agents", {}).items():
+            if role not in ("cm-explorer", "cm-reviewer"):
+                raise util.CharmerError("unknown role", "use /cm show")
+            item = binding(ref)
+            if item.provider in connected:
+                agents[role] = item
+        return SimpleNamespace(lead=binding(doc["lead"]), agents=agents, profile=profile,
+                               options={"workflows": doc.get("workflows", "native")})
+
+    def rewrite(self, folder, live, cat, generation):
+        text = f"# charmer lineup (lineup_generation {generation})\n\nProfile: {live.profile or 'custom'} · window 300000\n"
+        text += f"Lead: {live.lead.selector}\n"
+        for role, agent in live.agents.items():
+            util.write_private(self.files / f"{role}.md", f"---\nmodel: {agent.selector}\neffort: {agent.effort}\n---\n")
+            text += f"{role}: {agent.selector}\n"
+        for path in self.files.glob("cm-*.md"):
+            if path.stem not in live.agents:
+                path.unlink()
+        util.write_private(folder / "lineup.md", text)
+        util.write_private(folder / "lineup.gen", f"{generation} abcdef123456\n")
+
+    def cm(self, request):
+        text = lineup.run(request, os.environ["CHARMER_MANAGED_ID"])
+        self.assertIsInstance(text, str)
+        self.assertTrue(text)
+        return text
+
+    def test_show_and_grammar(self):
+        for request in ("", "show"):
+            self.assertEqual(self.cm(request), (self.folder / "lineup.md").read_text())
+        for bad in ("show all", "set", "set lead", "set explorer=", "set explorer=two:", "set explorer=one:low:high",
+                    "set explorer=unknown", "set missing=one", "unset lead", "unset explorer=one", "profile", "!show"):
+            self.assertIn("charmer:", self.cm(bad), bad)
+        self.assertEqual(self.writes, [])
+        self.assertIn("session", lineup.run("show", None))
+
+    def test_live_agent_order_generation_and_reload(self):
+        text = self.cm("set explorer=two:high")
+        self.assertEqual(self.writes, ["cm-explorer.md", "lineup.md", "lineup.gen", f"{self.sid}.json"])
+        self.assertIn("lineup_generation 2", text)
+        self.assertIn("cm-explorer: charmer-two-high[1m]", text)
+        self.assertIn("Do not continue", text)
+        self.assertTrue(text.endswith("Type /reload-plugins to use it; agents already running keep their model."))
+        rec = sessions.load(self.sid)
+        self.assertEqual(rec["generation"], 2)
+        self.assertIsNone(rec["profile"])
+        self.assertEqual(rec["lineup"], {"lead": "one", "agents": {"cm-explorer": "two:high"}})
+        self.assertEqual(self.docs["small"]["agents"], {"cm-explorer": "one"})
+        self.cm("unset cm-explorer")
+        self.assertFalse((self.files / "cm-explorer.md").exists())
+        self.assertEqual(sessions.load(self.sid)["lineup"]["agents"], {})
+        self.assertEqual(sessions.load(self.sid)["generation"], 3)
+
+    def test_outside_available_models_stays_deferred_across_another_change(self):
+        text = self.cm("set cm-explorer=three")
+        self.assertIn(f"Applies at the next resume: charmer -r {self.sid}", text)
+        self.assertNotIn("/reload-plugins", text)
+        self.assertEqual(self.writes, [f"{self.sid}.json"])
+        self.assertIn("cm-explorer=three", self.cm("show"))
+        self.cm("set reviewer=two")
+        self.assertIn("charmer-one-low", (self.files / "cm-explorer.md").read_text())
+        self.assertEqual(sessions.load(self.sid)["lineup"]["agents"]["cm-explorer"], "three")
+
+    def test_disconnected_agent_changes_only_the_record(self):
+        del self.connected["two"]
+        self.assertIn("next resume", self.cm("set explorer=two"))
+        self.assertEqual(self.writes, [f"{self.sid}.json"])
+        self.assertEqual(sessions.load(self.sid)["generation"], 1)
+
+    def test_agent_changes_keep_a_user_model_switch(self):
+        sessions.save(dict(self.rec, lead="CHARMER-TWO-HIGH[1M]"))
+        text = self.cm("set explorer=two")
+        self.assertIn("Lead: charmer-two-high", text)
+        self.assertEqual(sessions.load(self.sid)["lead"], "CHARMER-TWO-HIGH[1M]")
+
+    def test_no_subagents_is_not_a_deferred_change(self):
+        sessions.save(dict(self.rec, no_subagents=True))
+        self.assertIn("--no-subagents", self.cm("set explorer=two"))
+        self.scope.rewrite_agents.assert_not_called()
+        self.assertEqual(sessions.load(self.sid)["profile"], "small")
+
+    def test_new_lead_never_goes_live(self):
+        sessions.save(dict(self.rec, lead="charmer-one-low[1m]"))
+        self.writes.clear()
+        self.assertIn("next resume", self.cm("set lead=two:high"))
+        self.assertEqual(self.writes, [f"{self.sid}.json"])
+        rec = sessions.load(self.sid)
+        self.assertIsNone(rec["lead"])
+        self.assertEqual(rec["lineup"]["lead"], "two:high")
+        self.assertIn("lead=two:high", self.cm("show"))
+        self.assertIn("Lead: charmer-one-low", self.cm("set explorer=two"))
+
+    def test_profile_splits_agents_from_lead_options_and_deferred_roles(self):
+        result = self.cm("profile next")
+        self.assertIn("cm-reviewer: charmer-two-low", result)
+        self.assertIn("cm-explorer: charmer-one-low", result)
+        self.assertIn("Lead: charmer-one-low", result)
+        self.assertIn("lead, native agents, workflows and window, cm-explorer", result)
+        self.assertIn("next resume", result)
+        self.assertIn("/reload-plugins", result)
+        self.assertNotIn("settings.json", self.writes)
+        self.assertIn("Next resume: profile next", self.cm("show"))
+        rec = sessions.load(self.sid)
+        self.assertEqual((rec["profile"], rec["lineup"], rec["generation"]), ("next", None, 2))
+
+    def test_failed_write_returns_text_without_advancing_record(self):
+        self.scope.rewrite_agents.side_effect = OSError("unavailable")
+        self.assertIn("resume", self.cm("set reviewer=two"))
+        self.assertEqual(sessions.load(self.sid), self.rec)
