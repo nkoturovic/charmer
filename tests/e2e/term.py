@@ -32,10 +32,9 @@ class Terminal:
         self.cursor = 0
         self.stack = contextlib.ExitStack()
         self.master, self.slave = os.openpty()
-        self.stack.callback(os.close, self.master)
         self.stack.callback(os.close, self.slave)
         termios.tcsetwinsize(self.slave, size)
-        self.before = termios.tcgetattr(self.slave)
+        self.before = termios.tcgetattr(self.master)  # macOS revokes the slave when the program exits.
         self.process = self.stack.enter_context(child(argv, cwd=cwd, env=env, stdin=self.slave,
                                                       stdout=self.slave, stderr=self.slave))
 
@@ -43,6 +42,7 @@ class Terminal:
         return self
 
     def __exit__(self, *args):
+        os.close(self.master)  # First: macOS keeps a program that exits with unread output until it is dropped.
         self.stack.close()
 
     def text(self, start=0):
@@ -77,6 +77,10 @@ class Terminal:
         os.write(self.master, keys.encode())
 
     def finish(self):
-        status = self.process.wait(timeout=max(0, self.deadline - time.monotonic()))
-        if status or termios.tcgetattr(self.slave) != self.before:
+        # Keep reading: on macOS leaving full-screen mode waits until the terminal has taken the output.
+        while self.process.poll() is None and time.monotonic() < self.deadline:
+            if select.select([self.master], [], [], 0.05)[0]:
+                self.raw += os.read(self.master, 65536)
+        status = self.process.wait(timeout=0)
+        if status or termios.tcgetattr(self.master) != self.before:
             raise AssertionError(f"exit={status}, terminal not restored cleanly: {self.text()[-800:]}")

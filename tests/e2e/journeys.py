@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -69,8 +70,13 @@ class Installation(unittest.TestCase):
 
 
 class Installed(Installation):
+    # The gateway takes a test certificate from SSL_CERT_FILE on Linux only: the keyed journeys run there.
+    keyed = {"journey_07_keyed", "journey_08_continue", "journey_09_delegation"}
+
     def test_journeys(self):
         for name in sorted(n for n in dir(self) if n.startswith("journey_")):
+            if name in self.keyed and sys.platform != "linux":
+                continue
             print(name, flush=True)
             getattr(self, name)()
 
@@ -130,14 +136,15 @@ class Installed(Installation):
         self.assertEqual(info["endpoint"], f"http://{HOST}:{self.port}")
         with socket.create_connection((HOST, self.port), 2):
             pass
-        # A network-less namespace has only lo. A wildcard listener still accepts 127.0.0.2.
-        with socket.socket() as control:
-            control.bind(("0.0.0.0", 0))
-            control.listen()
-            with socket.create_connection(("127.0.0.2", control.getsockname()[1]), 2):
-                pass
-            with self.assertRaises(ConnectionRefusedError):
-                socket.create_connection(("127.0.0.2", self.port), 2).close()
+        if sys.platform == "linux":
+            # A network-less namespace has only lo. A wildcard listener still accepts 127.0.0.2.
+            with socket.socket() as control:
+                control.bind(("0.0.0.0", 0))
+                control.listen()
+                with socket.create_connection(("127.0.0.2", control.getsockname()[1]), 2):
+                    pass
+                with self.assertRaises(ConnectionRefusedError):
+                    socket.create_connection(("127.0.0.2", self.port), 2).close()
         self.stop()
         self.assertEqual(self.status()["state"], "stopped")
 
@@ -249,6 +256,10 @@ class Installed(Installation):
         self.assertEqual(self.command("--version"), "charmer " + self.release)
 
     def journey_15_card(self):
+        if "team" not in self.command("profile", "list"):  # the delegation journey did not run
+            self.command("profile", "copy", "direct", "team")
+            self.command("profile", "set", "team", "lead=local-b")
+            self.command("profile", "default", "team")
         self.command("profile", "copy", "team", "z-copy")
         with self.terminal() as t:
             t.wait("team.*Lead")
