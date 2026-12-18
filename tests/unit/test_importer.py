@@ -97,7 +97,8 @@ class ImportTest(unittest.TestCase):
         seed = cfg / "profiles/direct.json"
         util.write_json(seed, dict(util.read_json(seed), description="Edited"))
         util.write_json(state / "operator-evidence.json", {})
-        util.write_json(state / "sessions/early.json", {"version": 3})
+        for name in ("early", "earlier"):
+            util.write_json(state / f"sessions/{name}.json", {"version": 3})
         util.write_private(cfg / "profiles/bad.json", "{")
         util.write_private(cfg / "profiles/.old.json", "{")
         pending = next((state / "sessions").glob("333*.json"))
@@ -112,7 +113,8 @@ class ImportTest(unittest.TestCase):
         self.assertIsNone(catalog.config()["settings"]["key_file"])
         self.assertEqual(util.read_json(self.records / pending.name)["profile"], "max")
         self.assertNotIn(".old.json", text)
-        for detail in ("charmer profile rm direct", "early.json", "bad.json", "qualification evidence"):
+        self.assertNotIn("early", text)
+        for detail in ("charmer profile rm direct", "2 session records", "bad.json", "qualification evidence"):
             self.assertIn(detail, text)
         self.assertEqual(hashes(other), before)
 

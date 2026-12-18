@@ -5,6 +5,7 @@ import os
 import socket
 import subprocess
 import sys
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 
@@ -103,6 +104,9 @@ def run():
     state = _old_root("XDG_STATE_HOME", util.state_dir())
     skipped, notes = [], []
 
+    def skip(path):
+        skipped.append("session record" if path.parent.name == "sessions" else path.name)
+
     def read(source, **fields):
         try:
             doc = util.read_json(source, {})
@@ -114,7 +118,7 @@ def run():
                 new["settings"].update(changes)
             return doc
         except (OSError, ValueError, CharmerError):
-            skipped.append(source.name)
+            skip(source)
             return {}
 
     with catalog.edit_config() as new:
@@ -166,9 +170,9 @@ def run():
                         util.write_json(dest, _record(doc, bindings))
                         sessions += 1
                 else:
-                    skipped.append(path.name)
+                    skip(path)
             except (KeyError, TypeError, AttributeError, CharmerError):
-                skipped.append(path.name)
+                skip(path)
         providers = new["providers"]
         count = len(providers)
         for name in cat.providers.keys() | providers.keys():
@@ -179,8 +183,8 @@ def run():
         counts = dict(profile=len(new["profiles"]), provider=count, model=len(new["models"]), session=sessions)
         text = ", ".join(f"{n} {kind}{'s' if n != 1 else ''}" for kind, n in counts.items())
         text += " imported from charmer 2.6.1"
-        if skipped:
-            text += "; skipped: " + ", ".join(skipped)
+        if skipped:  # Many unreadable session records become one entry.
+            text += "; skipped: " + ", ".join(f"{n} {name}s" if n > 1 else name for name, n in Counter(skipped).items())
         new["imported"] = {"from": "2.6.1", "at": util.now(), "summary": util.clean(". ".join([text, *notes]))}
     print(new["imported"]["summary"], file=sys.stderr)
     return new["imported"]
