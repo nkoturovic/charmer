@@ -186,7 +186,7 @@ def card(ui=None):
         if moved := discover.saved().get("moved"):
             notes.extend(f"{model} is now {new} (was {old})" for model, (old, new) in moved.items())
         state = STATES["blocked" if blocked else "attention" if notes else "ready"]
-        footer = "✗ " + blocked if blocked else state
+        footer = "✗ " + blocked if blocked else ""  # The title already says Ready or Attention.
         text = "\n".join([*lines, f"Folder  {Path.cwd()}", *notes])
         key = ui.show(title, tui.TextView(text), keys, state, message, footer=footer)
         message = ""

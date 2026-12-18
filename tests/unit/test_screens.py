@@ -63,7 +63,7 @@ class Screens(unittest.TestCase):
         for key in ("d direct", "h doctor", "o settings", "? help"):
             self.assertIn(key, large[-1])
 
-    def test_more_notes_scroll_without_moving_the_launch_state(self):
+    def test_more_notes_scroll_and_only_a_blocked_card_has_a_state_line(self):
         moved = {f"model-{i}": ["old", "new"] for i in range(8)}
         util.write_json(util.state_dir() / "refresh.json", {"moved": moved})
         with patch.object(creds, "connected", return_value={"openai": "account"}):
@@ -71,8 +71,8 @@ class Screens(unittest.TestCase):
         first, last = self.win.frames
         self.assertEqual(first[-3], "↓ more · ↑↓ scroll")
         self.assertEqual(last[-3], "model-7 is now new (was old)")
-        self.assertEqual(first[-2], last[-2])
-        self.assertEqual(last[-2], "! Attention")
+        self.assertEqual((first[-2], last[-2]), ("", ""))
+        self.assertIn("! Attention", last[0])
         self.assertNotIn("moved", discover.saved())
 
     def test_card_only_sends_disconnected_profiles_to_providers(self):
@@ -103,7 +103,7 @@ class Screens(unittest.TestCase):
                 frame = next(f for f in self.win.frames if f[-2] == "✗ Permission denied: filename")
                 self.assertIn(title, frame[0])
                 if action == "_settings":
-                    self.assertEqual(frame[-3], "! Attention")
+                    self.assertIn("! Attention", frame[0])
 
     def test_missing_client_precedes_provider_connection(self):
         self.verify.side_effect = util.CharmerError("Get a copy.")
