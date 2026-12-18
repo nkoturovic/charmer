@@ -4,7 +4,7 @@
   <rect x="1" y="1" width="1014" height="501" rx="18" fill="#101620" stroke="#374252" stroke-width="2"/>
   <path d="M33 58H983" stroke="#344154" stroke-width="1.5"/>
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="16.5" xml:space="preserve">
-    <text y="37"><tspan x="33" fill="#f1f5fb" font-weight="bold">charmer</tspan><tspan x="113" fill="#a2b3c9">3.0.0 ·</tspan><tspan x="193" fill="#98c6ff" font-weight="bold">balanced</tspan><tspan x="283" fill="#a2b3c9">· profile 1 of 7</tspan><tspan x="913" fill="#7ee6b1" font-weight="bold">✓ Ready</tspan></text>
+    <text y="37"><tspan x="33" fill="#f1f5fb" font-weight="bold">charmer</tspan><tspan x="113" fill="#a2b3c9">3.0.1 ·</tspan><tspan x="193" fill="#98c6ff" font-weight="bold">balanced</tspan><tspan x="283" fill="#a2b3c9">· profile 1 of 7</tspan><tspan x="913" fill="#7ee6b1" font-weight="bold">✓ Ready</tspan></text>
     <text y="92"><tspan x="33" fill="#98c6ff">Lead</tspan><tspan x="113" fill="#f1f5fb" font-weight="bold">Opus 5.5</tspan><tspan x="203" fill="#a2b3c9">·</tspan><tspan x="223" fill="#cdd9e8">ultracode</tspan><tspan x="323" fill="#a2b3c9">· anthropic</tspan></text>
     <text y="118"><tspan x="33" fill="#98c6ff">Window</tspan><tspan x="113" fill="#f1f5fb">800,000 tokens</tspan><tspan x="263" fill="#a2b3c9">· compact at 702,000</tspan></text>
     <text y="161"><tspan x="33" fill="#cdd9e8">analyst</tspan><tspan x="243" fill="#f1f5fb">GPT-6.3 Astra</tspan><tspan x="523" fill="#98c6ff">high</tspan><tspan x="643" fill="#a2b3c9">openai</tspan></text>

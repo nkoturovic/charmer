@@ -3,6 +3,25 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/). Earlier
 releases: [2.6.1 changelog](https://github.com/nkoturovic/charmer/blob/v2.6.1/CHANGELOG.md).
 
+## [3.0.1] — 2026-12-18
+
+### Added
+- In Sessions (**s**), **e** can change a session's lead, also for a direct session.
+
+### Fixed
+- `charmer --resume ID`, the command Claude Code prints on exit, works again; so do `--continue` and a prefix of
+  Claude Code's session ID.
+- An update from 2.6.1 no longer keeps a built-in profile you never edited because 2.6.1 had no record of it. If
+  3.0.0 kept one (**p** shows it as yours), `charmer profile rm NAME` brings the built-in back.
+- The import notice says that `charmer profile rm NAME` deletes your copy.
+- Removing your copy of a built-in profile no longer clears it as the default.
+- Sessions no longer show Claude Code's warning that claude.ai connectors are disabled.
+- A disabled provider is listed as disabled, with a fix that works. An unknown agent name points to the list of roles.
+
+### Going back
+charmer keeps one earlier version. If you update from 3.0.0, `charmer update --rollback` then returns to 3.0.0,
+no longer to 2.6.1.
+
 ## [3.0.0] — 2026-12-18
 
 A rewrite: the same job as 2.6.1 in under 6,000 lines instead of 127,000.

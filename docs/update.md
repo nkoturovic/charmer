@@ -31,7 +31,7 @@ From **one [release](https://github.com/nkoturovic/charmer/releases)**, copy
 `install.sh`, `MANIFEST.json`, `SHA256SUMS`, `SHA256SUMS.sshsig` and
 `charmer-X.Y.Z-TARGET.tar.gz` into an empty directory. Keep their names.
 For an offline install, also get the unmodified `claude` executable for the
-platform above from Anthropic (2.1.352 for charmer 3.0.0). In that directory:
+platform above from Anthropic (2.1.352 for charmer 3.0.1). In that directory:
 
 ```sh
 sh install.sh --from-dir .
