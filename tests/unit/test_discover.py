@@ -1,0 +1,232 @@
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from charmer import catalog, creds, discover, gateway, net, update, util
+from charmer.discover import Found
+
+FIXTURES = Path(__file__).parent / "fixtures/listings"
+CATALOG = "https://raw.githubusercontent.com/nkoturovic/charmer/catalog/catalog.json"
+REGISTRY = "https://raw.githubusercontent.com/router-for-me/models/refs/heads/main/models.json"
+LOCAL = {"kind": "openai", "name": "Local", "base_url": "http://box.lan/v1", "family": "local"}
+
+
+class DiscoverTest(unittest.TestCase):
+    def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"HOME": home}))
+        self.cat = catalog.load()
+        self.keys = {}
+        self.enterContext(patch.object(creds, "keys", return_value=self.keys))
+        self.apply = self.enterContext(patch.object(gateway, "apply"))
+        self.enterContext(patch.object(gateway, "binary", return_value=util.home() / "libexec/charmer/proxy"))
+        util.write_json(util.install_root() / "current/MANIFEST.json", {"version": "3.0.0", "target": "test"})
+        self.check = self.enterContext(patch.object(update, "check", wraps=update.check))
+        self.get = self.enterContext(patch.object(net, "get", side_effect=self.fetch))
+        self.responses = {}
+        self.cache = util.state_dir() / "refresh.json"
+        self.release = "3.0.0"
+
+    def fetch(self, url, limit=1 << 20, timeout=20, headers=None, hosts=()):
+        if url == "https://github.com/nkoturovic/charmer/releases/latest/download/MANIFEST.json":
+            self.assertEqual((hosts, headers), (net.GITHUB, None))
+            return json.dumps({"name": "charmer", "format": 1, "version": self.release}).encode()
+        self.assertEqual((limit, timeout, hosts), (4 << 20, 20, ()))
+        if url in (REGISTRY, CATALOG, CATALOG + ".sshsig"):
+            self.assertFalse(headers)
+        if url not in self.responses:
+            raise util.CharmerError("offline")
+        data = self.responses[url]
+        return data if isinstance(data, bytes) else json.dumps(data).encode()
+
+    def connect(self, provider, fixture):
+        doc = self.cat.providers[provider]
+        self.keys[doc["key_name"]] = provider + "-secret"
+        url = doc["listing"]["url"]
+        self.responses[url] = util.read_json(FIXTURES / (fixture + ".json"))
+        return url
+
+    def test_provider_shapes_and_headers(self):
+        for provider, fixture, expected, headers in (
+            ("kimi", "anthropic", Found("kimi", "claude-test", "Claude Test", 300000, ["low", "high"]),
+             {"x-api-key": "kimi-secret", "anthropic-version": "2023-06-01"}),
+            ("meta", "openai", Found("meta", "chat-test", "chat-test"), {"Authorization": "Bearer meta-secret"}),
+            ("openrouter", "openrouter", Found("openrouter", "~openai/gpt-sol-latest", "OpenAI: GPT Sol",
+                                              1000000, ["high", "xhigh"], "openai/gpt-6.2-sol"), {}),
+            ("deepseek", "deepseek", Found("deepseek", "deepseek-flash", "deepseek-flash"),
+             {"Authorization": "Bearer deepseek-secret"}),
+            ("mistral", "mistral", Found("mistral", "mistral-5-0-flash", "Mistral 5 Flash", 1000000),
+             {"Authorization": "Bearer mistral-secret"}),
+        ):
+            with self.subTest(provider=provider):
+                url = self.connect(provider, fixture)
+                self.assertEqual(discover.listing(provider, self.cat)[0], expected)
+                self.get.assert_called_with(url, limit=4 << 20, timeout=20, headers=headers)
+        self.get.reset_mock()
+        self.assertEqual(discover.listing("qwen", self.cat), [])
+        self.get.assert_not_called()
+
+    def test_user_endpoint_top_level_rows_and_field_order(self):
+        with catalog.edit_config() as doc:
+            doc["providers"]["box"] = LOCAL
+        self.responses["http://box.lan/v1/models"] = [
+            None, {}, {"id": "bad\n"}, {"id": "Long:Model", "display_name": "A\x1b\nB", "name": "C",
+             "context_window": 75000, "max_input_tokens": 500000, "effort": {"supported_levels": ["low"]},
+             "thinking": {"levels": ["high"]}}, {"id": "small", "think_efforts": {"valid_efforts": ["max"]}}]
+        self.assertEqual(discover.listing("box", catalog.load()),
+                         [Found("box", "Long:Model", "A B", 75000, ["low"]), Found("box", "small", "small", None, ["max"])])
+        self.assertFalse(self.get.call_args.kwargs["headers"])
+
+    def test_new_once_including_reappearing_ids_and_existing_wires(self):
+        url = self.connect("mistral", "mistral")
+        self.assertEqual(discover.refresh()["new"], [])
+        self.responses[url] = [{"id": "mistral-5-flash"}, {"id": "fresh", "name": "Fresh", "context_length": 90000,
+                               "reasoning": {"supported_efforts": ["low", "medium", "max"]}}, {"id": "fresh"}]
+        state = discover.refresh(force=True)
+        self.assertEqual(util.read_json(self.cache), state)
+        self.assertEqual(state["new"][0]["found"], state["at"])
+        self.assertEqual(discover.news(), [Found("mistral", "fresh", "Fresh", 90000, ["low", "medium", "max"])])
+        self.responses[url].append({"id": "mistral-5-0-flash"})
+        self.assertEqual(discover.refresh(force=True)["new"], [])
+        self.apply.assert_not_called()
+
+    def test_error_does_not_seed_or_echo_the_key(self):
+        url = self.connect("mistral", "mistral")
+        self.connect("meta", "openai")
+        self.responses[url] = [{"id": "mistral-secret"}]
+        state = discover.refresh()
+        self.assertIn("mistral", state["errors"])
+        self.assertNotIn("mistral-secret", self.cache.read_text())
+        self.assertEqual(state["seen"], {"meta": ["chat-test"]})
+        self.responses[url] = [{"id": "added"}]
+        self.assertEqual(discover.refresh(force=True)["new"], [])
+
+    def test_alias_retarget(self):
+        url = self.connect("openrouter", "openrouter")
+        self.assertEqual(discover.refresh()["targets"], {"or-gpt": "openai/gpt-6.2-sol"})
+        self.responses[url]["data"][0]["alias_target"]["slug"] = "openai/gpt-next"
+        self.assertEqual(discover.refresh(force=True)["moved"], {"or-gpt": ["openai/gpt-6.2-sol", "openai/gpt-next"]})
+        self.assertEqual(discover.refresh(force=True)["moved"], {})
+
+    def test_daily_background_and_manual_refresh(self):
+        self.release = "3.0.10"
+        with patch.object(subprocess, "Popen") as launch:
+            discover.refresh_in_background()
+            discover.refresh_in_background()
+            launch.assert_called_once_with([util.launcher(), "refresh", "--background"], start_new_session=True,
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            state = discover.refresh()
+            self.assertEqual(discover.release_available(), "3.0.10")
+            self.assertEqual(discover.refresh(), state)
+            discover.refresh_in_background()
+            launch.assert_called_once()
+            self.check.assert_called_once_with()
+            util.write_json(self.cache, dict(state, at="2000-01-01T00:00:00Z", scheduled="2000-01-01"))
+            discover.refresh_in_background()
+            self.assertEqual(launch.call_count, 2)
+        with catalog.edit_config() as doc:
+            doc["settings"]["auto_refresh"] = False
+        util.write_json(self.cache, {})
+        with patch.object(subprocess, "Popen") as launch:
+            discover.refresh_in_background()
+            launch.assert_not_called()
+        self.assertEqual(discover.refresh(), {})
+        self.release = "2.6.1"
+        discover.refresh(force=True)
+        self.assertIsNone(discover.release_available())
+        self.assertEqual(self.check.call_count, 2)
+
+    def test_derive_and_override(self):
+        key, model = discover.derive("deepseek", Found("deepseek", "Sol"), self.cat)
+        self.assertEqual((key, model["context"], model["default_effort"]), ("deepseek-sol", 1000000, "high"))
+        key, model = discover.derive("openrouter", Found("openrouter", "moonshotai/new"), self.cat)
+        self.assertEqual((key, model["context"], model["family"]), ("moonshotai-new", 770000, "moonshot"))
+        with catalog.edit_config() as doc:
+            doc["providers"]["box"] = LOCAL
+        key = discover.add("box", "7B:Chat")
+        model = catalog.load().models[key]
+        self.assertEqual((key, model["context"], model["efforts"], model["lead"]), ("box-7b-chat", 200000, [], True))
+        discover.add("box", "other", key="mine", name="Tiny", context=50000, efforts=["medium"], default_effort="medium")
+        model = catalog.load().models["mine"]
+        self.assertEqual((model["name"], model["lead"], model["default_effort"]), ("Tiny", False, "medium"))
+        for kwargs in ({"key": "sol"}, {"key": "sol-high"}, {"context": 0},
+                       {"efforts": ["low"], "default_effort": "high"}):
+            with self.assertRaises(util.CharmerError):
+                discover.add("box", "bad", **kwargs)
+        self.assertEqual(self.apply.call_count, 2)
+
+    def test_add_from_news(self):
+        url = self.connect("deepseek", "deepseek")
+        discover.refresh()
+        self.responses[url] = [{"id": "new", "name": "Fresh", "context_window": 100000,
+                               "effort": {"supported_levels": ["low", "medium", "max"]}}]
+        discover.refresh(force=True)
+        self.assertEqual(discover.add("deepseek", "new"), "new")
+        model = catalog.load().models["new"]
+        self.assertEqual((model["name"], model["context"], model["lead"], model["default_effort"]),
+                         ("Fresh", 100000, True, "medium"))
+        self.assertEqual(discover.news(), [])
+        self.apply.assert_called_once_with()
+
+    def test_registry_failure_is_not_retried_for_the_other_account(self):
+        self.enterContext(patch.object(creds, "accounts", return_value=["account"]))
+        self.connect("deepseek", "deepseek")
+        state = discover.refresh()
+        self.assertTrue({"anthropic", "openai"} <= state["errors"].keys())
+        self.assertEqual(set(state["seen"]), {"deepseek"})
+        self.assertEqual(sum(call.args[0] == REGISTRY for call in self.get.call_args_list), 1)
+        with self.assertRaises(util.CharmerError):
+            discover.add("openai", "unlisted")
+        self.apply.assert_not_called()
+
+    def test_one_public_registry_for_both_accounts_and_copy_only_missing_entry(self):
+        data = self.responses[REGISTRY] = util.read_json(FIXTURES / "models.json")
+        self.enterContext(patch.object(creds, "accounts", return_value=["account"]))
+        self.assertEqual(discover.listing("anthropic", self.cat),
+                         [Found("anthropic", "claude-test", "Claude Test", 500000, ["low", "high"])])
+        self.get.reset_mock()
+        self.assertEqual(discover.refresh()["seen"], {"anthropic": ["claude-test"], "openai": ["gpt-test"]})
+        self.assertEqual(sum(call.args[0] == REGISTRY for call in self.get.call_args_list), 1)
+        util.write_json(util.home() / "share/charmer/gateway-models.json", data | {"codex-pro": []})
+        discover.add("anthropic", "claude-test")
+        discover.add("openai", "gpt-test")
+        self.assertEqual(catalog.config()["gateway_models"], {"codex": data["codex-pro"]})
+        self.assertEqual(catalog.load().models["gpt-test"]["context"], 400000)
+        self.assertEqual(self.apply.call_count, 2)
+
+    def test_signed_catalog(self):
+        good, bad, signers = (util.home() / name for name in ("good", "bad", "allowed_signers"))
+        for path in (good, bad):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path], check=True)
+        signers.write_text("release@charmer " + good.with_suffix(".pub").read_text())
+        self.enterContext(patch.object(update, "SIGNERS", signers))
+
+        def publish(serial, versions, key=good, namespace="charmer-catalog"):
+            data = {"serial": serial, "for": versions, "codex": {"version": str(serial)},
+                    "models": {"sol": dict(self.cat.models["sol"], wire="gpt-next")}}
+            raw = self.responses[CATALOG] = json.dumps(data).encode()
+            signed = subprocess.run(["ssh-keygen", "-Y", "sign", "-n", namespace, "-f", key],
+                                    input=raw, capture_output=True, check=True)
+            self.responses[CATALOG + ".sshsig"] = signed.stdout
+            return discover.refresh(force=True)["catalog_serial"]
+
+        self.assertEqual(publish(1, ["3.0"]), 1)
+        self.assertFalse(catalog.update_path().exists())
+        self.assertIsNone(discover.check_stored())
+        self.assertEqual(publish(3, ["3.0"]), 3)
+        self.assertEqual(util.read_json(self.cache)["moved"], {"sol": ["gpt-6.2-sol", "gpt-next"]})
+        self.assertEqual(catalog.load().codex["version"], "3")
+        for args in ((4, ["3.0"], bad), (4, ["3.0"], good, "charmer-release"), (2, ["3.0"]),
+                     (4, ["4.0"]), (4, "3.0")):
+            self.assertEqual(publish(*args), 3)
+            self.assertIsNone(discover.check_stored())
+        with patch.object(subprocess, "run", side_effect=FileNotFoundError) as run:
+            self.assertEqual(catalog.load().serial, 3)
+            run.assert_not_called()
+            self.assertIn("signature", discover.check_stored())
+        util.write_json(catalog.update_path(), {"serial": 5, "for": ["3.0"]})
+        self.assertIn("signature", discover.check_stored())

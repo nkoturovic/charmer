@@ -1,0 +1,8 @@
+{
+  "data": [
+    {"id": "~openai/gpt-sol-latest", "name": "OpenAI: GPT Sol", "context_length": 1000000,
+     "alias_target": {"slug": "openai/gpt-6.2-sol"}, "reasoning": {"supported_efforts": ["high", "xhigh"]}},
+    {"id": "openai/gpt-6.2-sol", "name": "OpenAI: GPT-6.2 Sol", "context_length": 1000000,
+     "alias_target": null, "reasoning": null}
+  ]
+}
