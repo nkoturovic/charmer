@@ -58,6 +58,7 @@ def _record(old, bindings):
 
 
 def _provider(name, doc, cat, new, skipped):
+    providers, models = {}, {}
     if p := doc.get("provider"):
         skipped.extend(f"{name} {k}" for k in ("headers", "network") if p.get(k))
         provider = dict(name=p["display"], kind=p["kind"].partition("-")[0],
@@ -76,7 +77,7 @@ def _provider(name, doc, cat, new, skipped):
         if name in cat.providers:
             key = provider.get("key_name")
             provider = {"key_name": key} if key and key != cat.providers[name].get("key_name") else {}
-        new["providers"][name] = provider
+        providers[name] = provider
     elif name not in cat.providers:
         raise KeyError(name)
     for key, line in doc["lines"].items():
@@ -87,7 +88,11 @@ def _provider(name, doc, cat, new, skipped):
         if "family" in line:
             model["family"] = line["family"]
         catalog.check_model(dict(model, key=key))
-        new["models"][key] = model
+        models[key] = model
+    # Take a file whole or not at all, and only if the result still loads.
+    catalog.load(dict(new, providers=new["providers"] | providers, models=new["models"] | models))
+    new["providers"].update(providers)
+    new["models"].update(models)
 
 
 def run():

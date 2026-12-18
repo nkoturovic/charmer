@@ -131,6 +131,15 @@ class ImportTest(unittest.TestCase):
         self.assertNotIn("key_name", cat.providers["local"])
         self.assertEqual(cat.models["custom-small"]["provider"], "openai")
 
+    def test_a_file_that_would_not_load_is_skipped_whole(self):
+        doc = util.read_json(FIXTURE / ".config/charmer/providers.d/workshop.json")
+        doc["lines"]["opus"] = dict(doc["lines"]["custom-lab"], wire_model="lab-v2")  # a built-in model name
+        util.write_json(self.cfg / "providers.d/workshop.json", doc)
+        self.assertIn("workshop.json", importer.run()["summary"])
+        self.assertNotIn("workshop", catalog.config()["providers"])
+        self.assertEqual(catalog.config()["models"], {})
+        self.assertNotEqual(catalog.load().models["opus"]["wire"], "lab-v2")
+
     def test_keyed_http_provider_and_its_lines_are_skipped_with_a_fix(self):
         doc = util.read_json(FIXTURE / ".config/charmer/providers.d/workshop.json")
         doc["provider"]["base_url"] = "http://box.lan"

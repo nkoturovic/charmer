@@ -4,6 +4,7 @@ import ipaddress
 import re
 import uuid
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -99,7 +100,7 @@ def edit_config():
         doc.setdefault("server_id", str(uuid.uuid4()))
         yield doc
         _check_settings(doc["settings"])
-        _providers(_base_catalog(), doc)
+        load(doc)  # Never save a file that would not load: the user could only repair it by hand.
         util.write_json(util.config_dir() / "charmer.json", doc)
 
 
@@ -260,9 +261,10 @@ def _base_catalog():
     return Catalog(**data)
 
 
-def load():
+def load(user=None):
+    """The catalog with the user's charmer.json applied, or with a candidate document to check before saving it."""
     cat = _base_catalog()
-    user = config()
+    user = deepcopy(user) if user else config()
     _providers(cat, user)
     _models(cat, user["models"])
     for profile in cat.profiles.values():

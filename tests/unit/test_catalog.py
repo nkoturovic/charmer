@@ -103,6 +103,14 @@ class CatalogTest(unittest.TestCase):
                 doc["settings"][key] = value
         self.assertFalse(self.path.exists())
 
+    def test_saving_checks_the_whole_file_and_adds_nothing(self):
+        with self.assertRaises(CharmerError), catalog.edit_config() as doc:
+            doc["models"]["opus"] = dict(MODEL, wire="other")
+        self.assertFalse(self.path.exists())
+        with catalog.edit_config() as doc:
+            doc["models"]["mine"] = dict(MODEL)
+        self.assertEqual(util.read_json(self.path)["models"], {"mine": MODEL})
+
     def test_old_or_foreign_catalog_ignored(self):
         for update in ({"serial": 1, "for": ["3.0"], "codex": {"version": "old"}},
                        {"serial": 2, "for": ["2.6"], "codex": {"version": "old"}}):
