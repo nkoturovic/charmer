@@ -1,5 +1,4 @@
 * text=auto eol=lf
 *.patch -text -whitespace
-tests/goldens/** -text
-# Verbatim third-party licence and notice texts: never normalised.
-gateway/licenses/** -text -whitespace
+tests/unit/golden/** -text
+packaging/licenses/** -text
