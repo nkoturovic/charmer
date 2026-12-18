@@ -1,0 +1,7 @@
+{
+  "object": "list",
+  "data": [
+    {"id": "mistral-5-0-flash", "name": "Mistral 5 Flash", "max_context_length": 1000000,
+     "aliases": ["mistral-5-flash"], "capabilities": {"function_calling": true, "reasoning": true}}
+  ]
+}

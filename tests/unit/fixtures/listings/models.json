@@ -1,0 +1,13 @@
+{
+  "claude": [
+    {"id": "claude-test", "object": "model", "created": 1797580800, "owned_by": "anthropic",
+     "type": "claude", "display_name": "Claude Test", "context_length": 500000,
+     "max_completion_tokens": 64000, "thinking": {"levels": ["low", "high"]}}
+  ],
+  "codex-team": [], "codex-plus": [],
+  "codex-pro": [
+    {"id": "gpt-test", "object": "model", "created": 1797580800, "owned_by": "openai",
+     "type": "codex", "display_name": "GPT Test", "context_length": 400000,
+     "max_completion_tokens": 128000, "thinking": {"levels": ["low", "medium", "xhigh"]}}
+  ]
+}
