@@ -1,0 +1,93 @@
+diff --git a/internal/runtime/executor/codex_executor_request.go b/internal/runtime/executor/codex_executor_request.go
+--- a/internal/runtime/executor/codex_executor_request.go
++++ b/internal/runtime/executor/codex_executor_request.go
+@@ -584,7 +584,6 @@
+ 	}
+ 
+ 	misc.EnsureHeader(r.Header, ginHeaders, "X-Codex-Beta-Features", "")
+-	misc.EnsureHeader(r.Header, ginHeaders, "Version", "")
+ 	misc.EnsureHeader(r.Header, ginHeaders, "X-Codex-Turn-Metadata", "")
+ 	misc.EnsureHeader(r.Header, ginHeaders, "X-Codex-Turn-State", "")
+ 	misc.EnsureHeader(r.Header, ginHeaders, "X-Client-Request-Id", "")
+@@ -596,6 +595,7 @@
+ 	misc.EnsureHeader(r.Header, ginHeaders, "X-Openai-Internal-Codex-Responses-Lite", "")
+ 
+ 	cfgUserAgent, _ := codexHeaderDefaults(cfg, auth)
++	misc.EnsureHeader(r.Header, ginHeaders, "Version", codexDefaultVersion(cfgUserAgent))
+ 	ensureHeaderWithConfigPrecedence(r.Header, ginHeaders, "User-Agent", cfgUserAgent, codexUserAgent)
+ 
+ 	if stream {
+@@ -698,11 +698,24 @@
+ 	return false
+ }
+ 
++func codexDefaultVersion(agent string) string {
++	product, _, _ := strings.Cut(agent, " ")
++	version, _ := strings.CutPrefix(product, "codex-tui/")
++	if version == product {
++		return ""
++	}
++	return version
++}
++
+ func applyCodexCloakingHeaders(headers http.Header, cfg *config.Config, auth *cliproxyauth.Auth) {
+ 	if headers == nil || cfg == nil || isCodexCloakingDisabled(cfg, auth) {
+ 		return
+ 	}
+-	headers.Set("User-Agent", codexUserAgent)
++	agent, _ := codexHeaderDefaults(cfg, auth)
++	if codexDefaultVersion(agent) == "" {
++		agent = codexUserAgent
++	}
++	headers.Set("User-Agent", agent)
+ 	headers.Set("Originator", codexOriginator)
+ }
+ 
+diff --git a/internal/runtime/executor/codex_websockets_request.go b/internal/runtime/executor/codex_websockets_request.go
+--- a/internal/runtime/executor/codex_websockets_request.go
++++ b/internal/runtime/executor/codex_websockets_request.go
+@@ -137,7 +137,7 @@
+ 	ensureMultiValueHeader(headers, ginHeaders, "x-codex-exclude")
+ 	ensureMultiValueHeader(headers, ginHeaders, "x-codex-exclude-stream-fields")
+ 	misc.EnsureHeader(headers, ginHeaders, "x-responsesapi-include-timing-metrics", "")
+-	misc.EnsureHeader(headers, ginHeaders, "Version", "")
++	misc.EnsureHeader(headers, ginHeaders, "Version", codexDefaultVersion(cfgUserAgent))
+ 	if nativeRequest {
+ 		misc.EnsureHeader(headers, ginHeaders, codexResponsesLiteHeader, "")
+ 	}
+diff --git a/internal/runtime/executor/charmer_codex_version_test.go b/internal/runtime/executor/charmer_codex_version_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/runtime/executor/charmer_codex_version_test.go
+@@ -0,0 +1,31 @@
++package executor
++
++import (
++	"net/http"
++	"testing"
++
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
++	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
++)
++
++func TestCharmerCodexVersion(t *testing.T) {
++	cfg := &config.Config{}
++	account := &auth.Auth{Provider: "codex"}
++	for _, tc := range []struct{ agent, client, want string }{
++		{"codex-tui/1.2.3 (fixture)", "", "1.2.3"},
++		{"codex-tui/2.0.0", "", "2.0.0"},
++		{"codex-tui/1.2.3", "client", "client"},
++		{"codex-tui/0.179.0 (Mac OS 26.5.2; arm64)", "", "0.179.0"},
++	} {
++		cfg.CodexHeaderDefaults.UserAgent = tc.agent
++		src := http.Header{"Version": {tc.client}}
++		req := &http.Request{Header: http.Header{}}
++		applyCodexHeadersFromSources(req, account, "fixture", true, cfg, src)
++		ws := applyCodexWebsocketHeaders(t.Context(), nil, account, "fixture", cfg, false, src)
++		for _, headers := range []http.Header{req.Header, ws} {
++			if headers.Get("Version") != tc.want || headers.Get("User-Agent") != tc.agent {
++				t.Errorf("User-Agent=%q, Version=%q; want %q / %q", headers.Get("User-Agent"), headers.Get("Version"), tc.agent, tc.want)
++			}
++		}
++	}
++}

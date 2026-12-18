@@ -1,0 +1,214 @@
+diff --git a/internal/translator/openai/claude/openai_claude_response.go b/internal/translator/openai/claude/openai_claude_response.go
+--- a/internal/translator/openai/claude/openai_claude_response.go
++++ b/internal/translator/openai/claude/openai_claude_response.go
+@@ -55,6 +55,9 @@
+ 	// OmittedToolCallIndexes maps a chunk-local tool_calls array position to the
+ 	// active accumulator key when the upstream omits tool_calls[].index.
+ 	OmittedToolCallIndexes map[int]int
++	// ExplicitToolCallIndexes maps an upstream tool_calls[].index to its
++	// accumulator key, a namespace separate from omitted array positions.
++	ExplicitToolCallIndexes map[int]int
+ 	// Index assigned to text content block
+ 	TextContentBlockIndex int
+ 	// Index assigned to thinking content block
+@@ -94,6 +97,9 @@
+ 	// StartEmitted tracks whether content_block_start has already been sent
+ 	// for this tool index.
+ 	StartEmitted bool
++	// SourceIndex keeps the upstream explicit index (or the allocated slot of
++	// an omitted call) for ordering and fallback names when slots are remapped.
++	SourceIndex int
+ }
+ 
+ // ConvertOpenAIResponseToClaude converts OpenAI streaming response format to Anthropic API format.
+@@ -287,33 +293,15 @@
+ 					incomingID = id.String()
+ 				}
+ 
+-				index := int(toolCall.Get("index").Int())
+-				if !toolCall.Get("index").Exists() {
+-					pos := int(arrayIndex.Int())
+-					index = pos
+-					if param.OmittedToolCallIndexes != nil {
+-						if mapped, ok := param.OmittedToolCallIndexes[pos]; ok {
+-							index = mapped
+-						}
+-					}
+-					if existing, exists := param.ToolCallsAccumulator[index]; exists && existing != nil && incomingID != "" && existing.ID != "" && existing.ID != incomingID {
+-						nextIndex := index + 1
+-						for k := range param.ToolCallsAccumulator {
+-							if k >= nextIndex {
+-								nextIndex = k + 1
+-							}
+-						}
+-						index = nextIndex
+-						if param.OmittedToolCallIndexes == nil {
+-							param.OmittedToolCallIndexes = make(map[int]int)
+-						}
+-						param.OmittedToolCallIndexes[pos] = index
+-					}
+-				}
++				index := param.toolCallAccumulatorIndex(int(arrayIndex.Int()), toolCall)
+ 
+ 				// Initialize accumulator if needed
+ 				if _, exists := param.ToolCallsAccumulator[index]; !exists {
+-					param.ToolCallsAccumulator[index] = &ToolCallAccumulator{}
++					sourceIndex := index
++					if explicitIndex := toolCall.Get("index"); explicitIndex.Exists() {
++						sourceIndex = int(explicitIndex.Int())
++					}
++					param.ToolCallsAccumulator[index] = &ToolCallAccumulator{SourceIndex: sourceIndex}
+ 				}
+ 
+ 				accumulator := param.ToolCallsAccumulator[index]
+@@ -526,6 +514,82 @@
+ 	return mapOpenAIFinishReasonToAnthropic(openAIReason)
+ }
+ 
++// toolCallAccumulatorIndex resolves a streamed tool-call fragment to its
++// accumulator. Explicit indexes and omitted array positions are separate
++// namespaces; an index-less fragment whose ID a call already holds continues
++// that call, and a different ID starts a new one.
++func (p *ConvertOpenAIResponseToAnthropicParams) toolCallAccumulatorIndex(arrayIndex int, toolCall ojson.Result) int {
++	id := toolCall.Get("id")
++	if explicitIndex := toolCall.Get("index"); explicitIndex.Exists() {
++		upstreamIndex := int(explicitIndex.Int())
++		if index, ok := p.ExplicitToolCallIndexes[upstreamIndex]; ok {
++			return index
++		}
++		if p.ExplicitToolCallIndexes == nil {
++			p.ExplicitToolCallIndexes = make(map[int]int)
++		}
++		// Preserve compatible continuations at the same logical effective index.
++		if index, ok := p.OmittedToolCallIndexes[upstreamIndex]; ok && toolCallIDCompatible(p.ToolCallsAccumulator[index], id) {
++			p.ExplicitToolCallIndexes[upstreamIndex] = index
++			p.ToolCallsAccumulator[index].SourceIndex = upstreamIndex
++			return index
++		}
++		index := upstreamIndex
++		if _, exists := p.ToolCallsAccumulator[index]; exists {
++			// A later explicit index must not take an omitted call's slot.
++			index = p.nextToolCallAccumulatorIndex()
++		}
++		p.ExplicitToolCallIndexes[upstreamIndex] = index
++		return index
++	}
++
++	if p.OmittedToolCallIndexes == nil {
++		p.OmittedToolCallIndexes = make(map[int]int)
++	}
++	if index, ok := p.OmittedToolCallIndexes[arrayIndex]; ok {
++		if toolCallIDCompatible(p.ToolCallsAccumulator[index], id) {
++			return index
++		}
++		// A different non-empty ID advances only this omitted position's mapping.
++	} else if index, ok := p.ExplicitToolCallIndexes[arrayIndex]; ok && toolCallIDCompatible(p.ToolCallsAccumulator[index], id) {
++		p.OmittedToolCallIndexes[arrayIndex] = index
++		return index
++	}
++	// An ID a call already holds continues that call; any other ID starts one.
++	index, ok := p.toolCallAccumulatorIndexByID(id)
++	if !ok {
++		index = p.nextToolCallAccumulatorIndex()
++	}
++	p.OmittedToolCallIndexes[arrayIndex] = index
++	return index
++}
++
++func (p *ConvertOpenAIResponseToAnthropicParams) toolCallAccumulatorIndexByID(id ojson.Result) (int, bool) {
++	found := -1
++	if id.Type == ojson.String && id.String() != "" {
++		for index, accumulator := range p.ToolCallsAccumulator {
++			if accumulator != nil && accumulator.ID == id.String() && (found == -1 || index < found) {
++				found = index
++			}
++		}
++	}
++	return found, found != -1
++}
++
++func toolCallIDCompatible(accumulator *ToolCallAccumulator, id ojson.Result) bool {
++	return accumulator != nil && (id.Type != ojson.String || id.String() == "" || accumulator.ID == "" || id.String() == accumulator.ID)
++}
++
++func (p *ConvertOpenAIResponseToAnthropicParams) nextToolCallAccumulatorIndex() int {
++	index := len(p.ToolCallsAccumulator)
++	for {
++		if _, exists := p.ToolCallsAccumulator[index]; !exists {
++			return index
++		}
++		index++
++	}
++}
++
+ func (p *ConvertOpenAIResponseToAnthropicParams) toolContentBlockIndex(openAIToolIndex int) int {
+ 	if idx, ok := p.ToolCallBlockIndexes[openAIToolIndex]; ok {
+ 		return idx
+@@ -814,7 +878,7 @@
+ 		return false
+ 	}
+ 	if accumulator.Name == "" {
+-		accumulator.Name = fmt.Sprintf("tool_%d", openAIToolIndex)
++		accumulator.Name = fmt.Sprintf("tool_%d", accumulator.SourceIndex)
+ 	}
+ 	emitToolUseStart(param, openAIToolIndex, accumulator, results)
+ 	return true
+@@ -938,7 +1002,20 @@
+ 	for index := range accumulators {
+ 		indexes = append(indexes, index)
+ 	}
+-	sort.Ints(indexes)
++	sort.Slice(indexes, func(i, j int) bool {
++		left, right := indexes[i], indexes[j]
++		leftIndex, rightIndex := left, right
++		if acc := accumulators[left]; acc != nil {
++			leftIndex = acc.SourceIndex
++		}
++		if acc := accumulators[right]; acc != nil {
++			rightIndex = acc.SourceIndex
++		}
++		if leftIndex == rightIndex {
++			return left < right
++		}
++		return leftIndex < rightIndex
++	})
+ 	return indexes
+ }
+ 
+diff --git a/internal/translator/openai/claude/charmer_tool_call_integrity_test.go b/internal/translator/openai/claude/charmer_tool_call_integrity_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/translator/openai/claude/charmer_tool_call_integrity_test.go
+@@ -0,0 +1,32 @@
++package claude
++
++import (
++	"bytes"
++	"testing"
++)
++
++func TestCharmerToolCalls(t *testing.T) {
++	for _, second := range []string{`"index":0,`, ``} {
++		var state any
++		var output bytes.Buffer
++		for _, calls := range []string{
++			`{"id":"a","function":{"name":"alpha","arguments":"{\"n\":"}}`,
++			`{` + second + `"id":"b","function":{"name":"beta","arguments":"{\"n\":"}}`,
++			`{"id":"a","function":{"arguments":"1}"}}`,
++			`{"id":"b","function":{"arguments":"2}"}}`,
++		} {
++			chunk := `data: {"id":"fixture","choices":[{"delta":{"tool_calls":[` + calls + `]}}]}`
++			for _, line := range ConvertOpenAIResponseToClaude(t.Context(), "", []byte(`{"stream":true}`), nil, []byte(chunk), &state) {
++				output.Write(line)
++			}
++		}
++		for _, line := range ConvertOpenAIResponseToClaude(t.Context(), "", []byte(`{"stream":true}`), nil, []byte(`data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`), &state) {
++			output.Write(line)
++		}
++		for _, want := range []string{`"name":"alpha"`, `"name":"beta"`, `"partial_json":"{\"n\":1}"`, `"partial_json":"{\"n\":2}"`} {
++			if bytes.Count(output.Bytes(), []byte(want)) != 1 {
++				t.Errorf("%s: missing or duplicated %s", second, want)
++			}
++		}
++	}
++}
