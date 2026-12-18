@@ -168,7 +168,7 @@ def evaluate(doc, cat, connected, profile=None):
         raise CharmerError("agents must be an object", "give one model choice per role")
     for role, refs in doc.get("agents", {}).items():
         if role not in ROLES or role == "cm-lead":
-            raise CharmerError(f"unknown agent: {clean(role)}", "choose a role from charmer profile show balanced")
+            raise CharmerError(f"unknown agent: {clean(role)}", "choose a role from charmer profile set --help")
         binding = _pick(role, refs, cat, connected)
         if not binding:
             unbound[role] = "no connected provider for this role"
