@@ -1,6 +1,6 @@
 #!/bin/sh
 # charmer from a source checkout: the package in src/, the developer's python3.
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CHARMER_LAUNCHER="$root/bin/charmer"
 export CHARMER_LAUNCHER
 exec python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from charmer.cli import main; sys.exit(main(sys.argv[1:]))' "$root/src" "$@"
