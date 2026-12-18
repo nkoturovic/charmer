@@ -206,7 +206,8 @@ def run():
         if version := discover.release_available():
             add("release", "info", f"charmer {version} is available.", "charmer update")
         if news := discover.news():
-            add("models", "info", f"{len(news)} new models.", "charmer models new")
+            count = f"{len(news)} new model" + ("s" if len(news) > 1 else "")
+            add("models", "info", f"{count} available.", "charmer models new")
     except (OSError, CharmerError, ValueError):
         add("unreadable", "block", f"Could not finish checking {area}.", "check the file permissions and format")
     return checks
