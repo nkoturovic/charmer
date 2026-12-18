@@ -5,6 +5,7 @@ import re
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -43,6 +44,11 @@ def _require(ok, message):
 
 def _matches(pattern, value):
     return isinstance(value, str) and re.fullmatch(pattern, value)
+
+
+def _check_id(label, value):
+    _require(_matches(_ID, value), f"invalid {label} {value}: use 1–41 lowercase letters (a-z), digits (0-9) "
+                                   "or hyphens, starting with a letter")
 
 
 def _url(value):
@@ -93,6 +99,7 @@ def edit_config():
         doc.setdefault("server_id", str(uuid.uuid4()))
         yield doc
         _check_settings(doc["settings"])
+        _providers(_base_catalog(), doc)
         util.write_json(util.config_dir() / "charmer.json", doc)
 
 
@@ -117,12 +124,13 @@ def _endpoint(value, keyed, port):
     _require(host not in _METADATA, "a cloud metadata service cannot be a provider")
     _require(url.scheme == "https" or (url.scheme == "http" and not keyed and local),
              "providers need HTTPS unless they are local and use no key")
+    return url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80)
 
 
 def check_provider(doc, port=None):
     _require(isinstance(doc, dict) and _matches(r".+", doc.get("name")), "a provider needs a name")
     if "id" in doc:
-        _require(_matches(_ID, doc["id"]), f"invalid provider id: {doc['id']}")
+        _check_id("provider id", doc["id"])
     for field in ("family", "notes", "key_header"):
         if field in doc:
             _require(_matches(r".+", doc[field]), f"provider {field} must be text")
@@ -149,19 +157,22 @@ def check_provider(doc, port=None):
                  "a key name needs 3–64 uppercase letters, digits or underscores, starting with a letter")
         _require(not key.startswith(("ANTHROPIC_", "CLAUDE_", "CHARMER_")),
                  "a key name cannot start with ANTHROPIC_, CLAUDE_ or CHARMER_")
-    _endpoint(route.get("base_url"), bool(key), port)
+    origin = _endpoint(route.get("base_url"), bool(key), port)
     if "listing" in doc:
         listing = doc["listing"]
         _require(isinstance(listing, dict) and isinstance(listing.get("auth"), bool), "listing needs auth: true or false")
         _require(not listing["auth"] or key, "this model list needs a key")
-        _endpoint(listing.get("url"), bool(key), port)
+        target = _endpoint(listing.get("url"), bool(key), port)
+        _require(not listing["auth"] or target == origin,
+                 "a model list that uses a key must use the provider's scheme, host and port")
+    return origin
 
 
 def check_model(doc):
     _require(isinstance(doc, dict) and _matches(r".+", doc.get("name")), "a model needs a name")
     if "key" in doc:
-        _require(_matches(_ID, doc["key"]), f"invalid model key: {doc['key']}")
-    _require(_matches(_ID, doc.get("provider")), "a model needs a provider id")
+        _check_id("model key", doc["key"])
+    _check_id("provider id", doc.get("provider"))
     _require(_matches(r"[!-~]{1,128}", doc.get("wire")),
              "use a model ID of 1–128 printable ASCII characters without spaces")
     if "family" in doc:
@@ -178,21 +189,27 @@ def check_model(doc):
 
 
 def _providers(cat, user):
-    for name, doc in user["providers"].items():
+    # Reserve built-in key names before any overrides, even when the owner changes its key name.
+    owners = {}
+    providers = {}
+    for name, doc in chain(cat.providers.items(), user["providers"].items()):
         _require(isinstance(doc, dict), f"provider {name} must be an object")
-        if name in cat.providers:
+        if name in providers:
             _require(doc.keys() <= {"via", "key_name", "disabled"}, f"cannot replace built-in provider {name}")
-            cat.providers[name].update(doc)
-        else:
-            cat.providers[name] = doc
-    for name, doc in cat.providers.items():
-        doc["id"] = name
+            doc = providers[name] | doc
+        doc = dict(doc, id=name)
         doc.setdefault("disabled", False)
-        check_provider(doc, user["settings"]["port"])
+        origin = check_provider(doc, user["settings"]["port"])
         if "key" in doc:
             doc.setdefault("via", "account")
             doc.setdefault("key_name", doc["key"]["name"])
-            doc["key"]["name"] = doc["key_name"]
+            doc["key"] = dict(doc["key"], name=doc["key_name"])
+        if key := doc.get("key_name"):
+            owner, bound = owners.setdefault(key, (name, origin))
+            if bound != origin:
+                raise CharmerError(f"key {key} already belongs to {owner}", f"choose another key name for {name}")
+        providers[name] = doc
+    cat.providers = providers
 
 
 def _models(cat, custom):
@@ -201,7 +218,7 @@ def _models(cat, custom):
         check_model(doc)
         shipped[doc["provider"], doc["wire"]] = key
     for key, doc in custom.items():
-        _require(_matches(_ID, key), f"invalid model key: {key}")
+        _check_id("model key", key)
         check_model(doc)
         target = shipped.get((doc["provider"], doc["wire"]))
         if key == target:
@@ -230,7 +247,7 @@ def update_path():
     return util.state_dir() / "catalog.json"
 
 
-def load():
+def _base_catalog():
     data = util.read_json(Path(__file__).parent / "data/catalog.json")
     # discover stores an update only after its signature verified, and doctor checks it again; checking here too
     # would put ssh-keygen on the /cm path.
@@ -240,7 +257,11 @@ def load():
         data["serial"] = update["serial"]
         for section in ("providers", "models", "aliases", "presets", "profiles", "codex", "gateway_models"):
             data[section].update(update.get(section, {}))
-    cat = Catalog(**data)
+    return Catalog(**data)
+
+
+def load():
+    cat = _base_catalog()
     user = config()
     _providers(cat, user)
     _models(cat, user["models"])

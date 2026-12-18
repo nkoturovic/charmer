@@ -169,11 +169,46 @@ class CatalogTest(unittest.TestCase):
             catalog.check_provider(dict(PROVIDER, base_url="http://box.lan", key_name="TEST_KEY"))
         with self.assertRaises(CharmerError):
             catalog.check_provider(dict(PROVIDER, key_name="TEST_KEY", listing={"auth": True, "url": "http://box"}))
-        with catalog.edit_config() as doc:
-            doc["settings"]["port"] = 19000
-            doc["providers"]["box"] = dict(PROVIDER, base_url="http://localhost:19000")
+        box = dict(PROVIDER, base_url="http://localhost:19000")
+        util.write_json(self.path, {"settings": {"port": 19000}, "providers": {"box": box}})
         with self.assertRaisesRegex(CharmerError, "gateway"):
             catalog.load()
+
+    def test_key_names_cannot_change_origin_on_edit_or_load(self):
+        key = "OPENROUTER_CLAUDE_API_KEY"
+        for providers, name, owner in (
+            ({"other": dict(PROVIDER, key_name=key)}, key, "openrouter"),
+            ({"deepseek": {"key_name": key}}, key, "openrouter"),
+            ({"openrouter": {"key_name": "MY_KEY"}, "other": dict(PROVIDER, key_name=key)}, key, "openrouter"),
+            ({"other": dict(PROVIDER, key_name="PLATFORM_OPENAI_API_KEY")}, "PLATFORM_OPENAI_API_KEY", "openai"),
+            ({"one": dict(PROVIDER, key_name="MY_KEY"),
+              "two": dict(PROVIDER, key_name="MY_KEY", base_url="https://llm.example:8443")}, "MY_KEY", "one"),
+        ):
+            with self.subTest(providers=providers):
+                error = f"key {name} already belongs to {owner}"
+                util.write_json(self.path, {"providers": {}})
+                with self.assertRaisesRegex(CharmerError, error), catalog.edit_config() as doc:
+                    doc["providers"] = providers
+                self.assertEqual(util.read_json(self.path), {"providers": {}})
+                util.write_json(self.path, {"providers": providers})
+                with self.assertRaisesRegex(CharmerError, error):
+                    catalog.load()
+
+    def test_same_origin_allows_key_reuse_without_saving_generated_fields(self):
+        providers = {"one": dict(PROVIDER, key_name="MY_KEY"),
+                     "two": dict(PROVIDER, key_name="MY_KEY", base_url="https://LLM.example:443/v2")}
+        with catalog.edit_config() as doc:
+            doc["providers"] = providers
+        self.assertEqual(catalog.load().providers["two"]["key_name"], "MY_KEY")
+        self.assertEqual(catalog.config()["providers"]["one"], dict(PROVIDER, key_name="MY_KEY"))
+
+    def test_authenticated_listing_stays_on_the_provider_origin(self):
+        provider = dict(PROVIDER, key_name="MY_KEY")
+        catalog.check_provider(dict(provider, listing={"auth": True, "url": "https://LLM.example:443/models"}))
+        for url in ("https://other.example/models", "https://llm.example:8443/models"):
+            with self.subTest(url=url), self.assertRaisesRegex(CharmerError, "model list"):
+                catalog.check_provider(dict(provider, listing={"auth": True, "url": url}))
+            catalog.check_provider(dict(provider, listing={"auth": False, "url": url}))
 
     def test_keys_and_names(self):
         for name in ("KEY", "A" * 64, "USER_2_API_KEY"):
@@ -181,11 +216,15 @@ class CatalogTest(unittest.TestCase):
         for name in ("AB", "A" * 65, "1ABC", "A-B", "_AB", "aBC", "CLAUDE_A", "CHARMER_B", "ANTHROPIC_C"):
             with self.subTest(name=name), self.assertRaises(CharmerError):
                 catalog.check_provider(dict(PROVIDER, key_name=name))
+        rule = "1–41 lowercase letters.*digits.*hyphens.*starting with a letter"
         for name in ("a.b", "A", "9a", "a_b", "a" * 42):
-            with self.assertRaises(CharmerError):
+            with self.assertRaisesRegex(CharmerError, rule):
                 catalog.check_provider(dict(PROVIDER, id=name))
-            with self.assertRaises(CharmerError):
+            with self.assertRaisesRegex(CharmerError, rule):
                 catalog.check_model(dict(MODEL, key=name))
+        util.write_json(self.path, {"models": {"Bad": MODEL}})
+        with self.assertRaisesRegex(CharmerError, rule):
+            catalog.load()
 
     def test_wire_and_model_shape(self):
         for wire in ("~a/b-latest", "x:free", "A" * 128):
