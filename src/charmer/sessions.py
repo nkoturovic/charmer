@@ -72,7 +72,8 @@ def find(text):
         if matches:
             ids = ", ".join(r["id"] for r in matches)
             raise CharmerError(f"several sessions match: {ids}", "use the full session id")
-    raise CharmerError(f"no session matches {util.clean(text)}", "choose an id from charmer sessions list")
+    raise CharmerError(f"no session matches {util.clean(text)}",
+                       "use an id from charmer sessions list, or its first six characters or more")
 
 
 def latest_for(cwd):
