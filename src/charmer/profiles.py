@@ -59,7 +59,8 @@ def remove(name):
         if name not in config["profiles"]:
             raise CharmerError(f"no editable profile named {clean(name)}", "choose your own profile from charmer profile list")
         del config["profiles"][name]
-        if config["settings"]["default_profile"] == name:
+        # Removing your copy of a built-in profile brings the built-in back under the same name.
+        if config["settings"]["default_profile"] == name and name not in catalog._base_catalog().profiles:
             config["settings"]["default_profile"] = None
 
 

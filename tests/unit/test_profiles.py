@@ -23,11 +23,14 @@ class ProfilesTest(unittest.TestCase):
         self.assertNotIn("seed", profiles.get("mine"))
         with self.assertRaises(CharmerError):
             profiles.copy("openai", "mine")
-        profiles.set_default("mine")
         profiles.save("balanced", {"lead": "sol"})
         self.assertEqual(profiles.get("balanced"), {"lead": "sol"})
+        profiles.set_default("balanced")
         profiles.remove("balanced")
         self.assertEqual(profiles.get("balanced"), seed)
+        # The built-in took the name back, so it is still the default.
+        self.assertEqual(catalog.config()["settings"]["default_profile"], "balanced")
+        profiles.set_default("mine")
         profiles.remove("mine")
         self.assertIsNone(catalog.config()["settings"]["default_profile"])
         with self.assertRaises(CharmerError):
