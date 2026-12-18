@@ -102,8 +102,9 @@ GPT-6.3. Check scripts against the [new JSON fields](cli.md#json-output).
 ### Go back to 2.6.1
 
 1. Exit all sessions and unload any service you set up yourself. Run
-   `charmer update --rollback` and confirm **2.6.1**. charmer stops the 3.x
-   gateway and re-enables the old service if it disabled it.
+   `charmer update --rollback` and confirm **2.6.1**. charmer stops a 3.x
+   gateway, not a still-running 2.6.1 gateway. It restores the old service
+   if it previously stopped or disabled it.
 2. Under 2.6.1 run `charmer gateway restart`, then `charmer doctor --repair-all`.
    Check sign-ins. To return to 3.0 while retained, roll back again and
    repeat the gateway switch.
@@ -119,7 +120,7 @@ want to keep. `charmer uninstall` stops the gateway and removes charmer,
 its Claude Code copies, settings, profiles, session records and marked
 shell entries. Your own `claude`, its settings and conversations stay.
 
-Deleting keys, gateway configuration and current sign-ins takes **separate
-confirmation** (default No), even with `--yes`. `--keep-credentials` skips
-that question. External key files and [signed-out backups](security.md#private-files)
-stay. Uninstalling doesn't revoke credentials at a provider.
+Deleting keys, gateway configuration, sign-ins and [signed-out backups](security.md#private-files)
+takes **separate confirmation** (default No), even with `--yes`.
+`--keep-credentials` skips that question. External key files always stay.
+charmer reports what it kept. Uninstalling doesn't revoke provider access.

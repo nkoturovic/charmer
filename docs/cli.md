@@ -12,20 +12,18 @@ charmer [--profile NAME] [-r [SESSION] | -c] [--fork] [--print-launch] [-- ARGS.
 charmer direct [MODEL[:EFFORT]] [--no-subagents] [--print-launch] [-- ARGS...]
 ```
 
-Run `charmer` in your project for the card. `--profile balanced` starts that
-profile. `direct` opens a picker; `charmer direct astra:high` skips it.
-Direct leaves Claude Code's own agents available. Add `--no-subagents`
-to turn off agents and workflows too.
+`charmer` opens the card. `charmer --profile balanced` launches immediately.
+`direct` opens a picker; `charmer direct astra:high` skips it. Add
+`--no-subagents` to disable Claude Code's own agents and workflows too.
 
-`--print-launch` shows the folder, command and notes without starting a
-session. It includes arguments after `--`, so keep private prompts out of
-shared previews. A preview doesn't test provider access.
-
-Use `--` for Claude Code options, for example
+Pass Claude Code arguments after `--`, for example
 `charmer --profile balanced -- -p "What does this project do?"`. Print mode
-skips folder trust. With `-p`, pipes or redirected output, give an explicit
-profile, model or session. charmer controls models, effort, agents, settings,
-session identity, plugins and system prompts. Don't override them after `--`.
+skips folder trust. For `-p`, pipes or redirected output, specify a profile,
+model or session. Don't override models, effort, agents, settings, session
+identity, plugins or system prompts after `--`.
+
+`--print-launch` previews the folder and command without starting a session
+or testing provider access. Previews include any prompt after `--`.
 
 ## Sessions
 
@@ -37,11 +35,10 @@ session identity, plugins and system prompts. Don't override them after `--`.
 | Follow a different profile from now on | `charmer -r SESSION --profile work` |
 | Branch the conversation without changing the original | `charmer -r SESSION --fork` |
 
-Use the full ID, a unique prefix of six or more characters, an exact title
-or Claude Code's current session ID. Resume returns to the original project
-folder and rereads the profile. Exit the session first. You can fork a
-running session from a separate terminal outside Claude Code. Both sessions
-use the **same project files**. `--fork` also works with `-c`.
+Use a full ID, a unique prefix of at least six characters, an exact title
+or Claude Code's current session ID. Exit before resuming. Resume returns
+to the original folder and rereads the profile. You can fork a running
+session from another terminal with `-r` or `-c`. Forks **share project files**.
 
 ```text
 charmer sessions list [--here] [--json]
@@ -64,7 +61,7 @@ limits that to those last used more than 30 days ago.
 | `/cm` or `/cm show` | Show the lineup, reviewers and pending choices |
 | `/cm set implementer=sol:xhigh` | Change an agent's model and effort |
 | `/cm unset implementer` | Remove an agent |
-| `/cm set lead=opus:high` | Change the lead at next resume |
+| `/cm set lead=astra-6.2:high` | Change the lead at next resume |
 | `/cm profile balanced` | Follow a named profile again |
 
 `set` and `unset` give this session its own lineup without editing a profile.
@@ -142,7 +139,7 @@ sign-in and sign-out. `models add` takes the provider's ID for the model;
 
 ```text
 charmer gateway status [--json]
-charmer gateway start
+charmer gateway start [--yes]
 charmer gateway stop [--yes]
 charmer gateway restart [--new-token] [--yes]
 charmer gateway logs [-n N]
@@ -150,11 +147,14 @@ charmer gateway run
 ```
 
 One gateway serves all sessions. It starts on demand and can stay running
-after exit. **h**, then **g** opens controls. Stop or restart **between
-turns** to avoid interrupting requests. A later request can start it again.
-`--new-token` immediately invalidates the old local token, not provider keys.
-Resume sessions still using the old token. `logs` shows the last 50 lines by
-default. [Keep logs private](security.md#private-files).
+after exit. Press **h**, then **g** for controls. Stop or restart **between
+turns**. On `start`, `stop` and `restart`, `--yes` allows stopping a 2.x
+gateway without asking. On `stop` and `restart` it also allows interrupting
+sessions. A later request can start the gateway again.
+
+`--new-token` invalidates the old local token, not provider keys. Resume
+sessions still using it. `logs` shows the last 50 lines by default.
+[Keep logs private](security.md#private-files).
 
 A fresh install saves the first free port in 18317–18336. In Settings (**o**)
 choose a different port (1024–65535) or set **Proxy** to `scheme://host:port`
@@ -216,10 +216,13 @@ about deleting credentials on uninstall.
 
 ## JSON output
 
-`--json` writes one object to stdout with `version: 1` and the fields below.
+Changes print a confirmation. `--json` on the commands below writes one
+object to stdout. Before the first launch, `charmer sessions list --json`
+returns `{"version": 1, "sessions": []}`. A failure can return `error` and
+`fix` instead of the result. Syntax errors aren't JSON.
+
 Prompts, progress and errors go to stderr. Exit codes: 0 success, 1 error,
-refusal or blocked diagnosis, 2 syntax error, 130 interruption. After parsing,
-a failed command can return `error` and `fix` instead; syntax errors aren't JSON.
+refusal or blocked diagnosis, 2 syntax error, 130 interruption.
 
 | Command | Fields besides `version` |
 |---|---|

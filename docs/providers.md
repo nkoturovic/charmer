@@ -1,9 +1,15 @@
 # Providers, models and profiles
 
 Press **c** on the card, select a provider and press **Enter** to connect it.
-**Connected** means charmer has a sign-in or key, or the server needs neither.
-It doesn't prove model access. **t** tests the model list, not a chat request.
-Some lists are public or unavailable.
+A saved sign-in or key doesn't guarantee model access. **t** or
+`charmer providers test ID` checks the model list, never a chat request:
+
+- **Connected** with a count: the provider accepted the key for listing.
+- **Reachable**: a keyless server returned a list.
+- **Not checked**: the list is public or unavailable, so the test can't
+  verify the saved key or sign-in.
+
+<!-- live-check summary -->
 
 ## Accounts
 
@@ -80,18 +86,20 @@ charmer direct lab-chat
 - Use HTTPS. Only keyless Chat Completions servers can use HTTP, and only
   locally: loopback, private addresses, single names or names ending in
   `.lan`, `.local`, `.home.arpa` or `.internal`. [HTTP exposes project data](security.md#network-requests).
-- Provider IDs and model keys start with a lowercase letter and use up to
-  41 lowercase letters, digits or hyphens. A key **name** starts with a
-  letter and uses 3–64 uppercase letters, digits or underscores. Don't start
-  it with `CLAUDE_`, `ANTHROPIC_` or `CHARMER_`. Use a distinct name per server.
+- New provider IDs and model keys start with a lowercase letter and use up
+  to 41 lowercase letters, digits or hyphens. API key **names** start with a
+  letter and use 3–64 uppercase letters, digits or underscores. Don't start
+  them with `CLAUDE_`, `ANTHROPIC_` or `CHARMER_`.
+- Each API key name belongs to one address. Providers sharing it and model
+  lists using it must have the same scheme, host and port.
 
 **e** edits your provider. **x** can remove it and its models, not its key.
 On the command line remove its models first. Replace any profile references.
 
 ## Models
 
-Use `charmer models list` for model keys, input limits, efforts and readiness.
-Add `--json` for exact provider IDs, defaults and whether a model can lead.
+`charmer models list` shows keys, input limits, efforts and readiness. Look
+for **yes** under **Lead**. Add `--json` for provider model IDs and defaults.
 Use the short key in a profile, `direct` or `/cm`, for example `sol:xhigh`.
 Omit the effort for the default. In a picker use Left or Right to change it.
 Higher effort can take longer and cost more. `ultracode` is for the lead
@@ -106,13 +114,15 @@ only; with workflows off Claude Code gets `xhigh` instead.
 
 Interactive use can start a [background check](security.md#network-requests)
 once per UTC day. To disable it, press **o**, turn **Check for models daily**
-off and save with **Ctrl-S**. For a manual check, press **u** in Providers
-and models or run `charmer models refresh`.
+off and save with **Ctrl-S**. To check now, press **u** in Providers and
+models or run `charmer models refresh`. It reports each provider that failed
+and counts new models, even when only some lists were available.
 
-The first successful list establishes a baseline. `charmer models new` shows
-new IDs from the latest check. Select a new row and press **Enter** to add or
-edit it, or use `charmer models add PROVIDER ID` with the provider's exact ID.
-For Anthropic and OpenAI, refresh first: the gateway needs a matching entry.
+The first successful list establishes a baseline. Later additions stay in
+`charmer models new` until added. Select a new row and press **Enter** to
+add or edit it, or use `charmer models add PROVIDER ID` with the provider's
+exact ID. For Anthropic and OpenAI, refresh first: the gateway needs a
+matching entry.
 
 Check suggested limits and efforts against the provider's documentation.
 Missing values can come from a similar model; otherwise the input limit
@@ -122,8 +132,9 @@ defaults to 200,000 tokens. A lead needs at least 100,000. Press **e** or
 A refresh can install a [signed catalog](security.md#catalog-updates), not a
 new charmer release. If a built-in now covers a provider ID you added, your
 key points to it. A catalog change reaches running sessions when the gateway
-reloads. A provider can move a **floating** name on the next request even
-with checks off. Add an exact version ID if you need a fixed model.
+reloads. A **floating** name can change on the next request even with checks
+off. The card or `charmer models list` shows a detected change once. Add an
+exact version ID if you need a fixed model.
 
 ## Profiles
 

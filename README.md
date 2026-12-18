@@ -3,7 +3,7 @@
 charmer launches Claude Code with your choice of model and effort for each
 role: Opus can lead, Sol can write code and Gemini can review it.
 
-<!-- Launch card -->
+![charmer ready to launch a customized balanced profile: Opus leads, Sol implements and Gemini Neon reviews](docs/card.svg)
 
 ## Install
 
@@ -22,11 +22,11 @@ curl -fsSLO https://github.com/nkoturovic/charmer/releases/latest/download/insta
 
 Open a new terminal in your project and run `charmer`.
 
-1. Press **Enter** to copy or download the verified Claude Code version.
-   Your `claude` command stays in place.
-2. Press **c**, choose a provider and connect it. **Esc** returns to the card.
-3. **Tab** cycles through profiles. Check which models will see your work,
-   or press **d** to pick one lead without a profile. **Enter** launches.
+1. Press **Enter** to copy or download Claude Code. charmer verifies its own
+   copy and leaves your `claude` command in place.
+2. Press **c** to [connect a provider](docs/providers.md). **Esc** returns to the card.
+3. Press **Tab** to compare profiles or **d** to pick one model. Check which
+   providers will see your work, then press **Enter** to launch.
 4. If Claude Code opens in `~/.local/state/charmer/scopes`, check the folder.
    If you trust it, accept and type `/exit`. Your project opens next.
 
@@ -59,6 +59,8 @@ you use. [See what leaves your computer](docs/security.md#network-requests).
 - [Install, update, go back or uninstall](docs/update.md)
 - [Connect providers, add models and edit profiles](docs/providers.md)
 - [Sessions and `/cm`](docs/cli.md#sessions) · [Commands and JSON](docs/cli.md) · [Troubleshooting](docs/cli.md#troubleshooting)
-- [Security and privacy](docs/security.md) · [Report a vulnerability](SECURITY.md)
+- [Security and privacy](docs/security.md) · [Report a vulnerability](https://github.com/nkoturovic/charmer/security/advisories/new)
 
-[Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Releases](https://github.com/nkoturovic/charmer/releases) ·
+[Contributing](https://github.com/nkoturovic/charmer/blob/main/CONTRIBUTING.md) ·
+[MIT license](https://github.com/nkoturovic/charmer/blob/main/LICENSE)

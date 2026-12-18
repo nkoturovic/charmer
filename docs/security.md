@@ -75,9 +75,8 @@ and key file. This doesn't restrict other programs running as you.
   comes from `downloads.claude.ai` if no matching local file is available.
 - **[Daily or manual refresh](providers.md#new-models):** charmer checks the
   latest release, the signed catalog on GitHub and the model lists below
-  for connected providers. No prompt is sent. `providers test` checks just
-  one list. Turning off daily checks doesn't stop the other connections,
-  Claude Code's own requests or tools.
+  for connected providers. No prompt is sent. Turning off daily checks
+  doesn't stop the other connections, Claude Code's own requests or tools.
 
 | Model list | Credentials sent |
 |---|---|
@@ -94,10 +93,11 @@ Keyless HTTP sends your work unencrypted, even on a private network.
 ## Catalog updates
 
 A refresh can change provider addresses, models, efforts, profile defaults
-and the client version reported to OpenAI. charmer requires a higher catalog
-serial, a compatible major and minor version and the release key's signature
-in the `charmer-catalog` namespace. It saves `catalog.json` and its signature
-in `~/.local/state/charmer/`. Doctor rechecks the signature; ordinary launches
-don't. If verification fails, get a trusted copy before continuing.
+and the client version reported to OpenAI. charmer accepts newer catalogs
+for its major and minor version, signed with the release key in the
+`charmer-catalog` namespace. It saves `catalog.json` and its signature in
+`~/.local/state/charmer/`. Doctor rechecks the signature; ordinary launches
+don't. If verification fails, set the suspect copy aside, run
+`charmer models refresh` and check again before continuing.
 
 [Report a security problem privately](https://github.com/nkoturovic/charmer/security/advisories/new).
