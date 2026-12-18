@@ -202,6 +202,7 @@ esac
 
     def test_live_sessions_and_hold(self):
         util.write_private(self.unit, "unit")
+        self.enterContext(patch.dict(os.environ, ACTIVE="yes"))
         util.write_json(gateway.workdir() / "persistence-hold.json", {"holds": [{"instance": "example"}]})
         for name, helper in (("older", "charmer-gateway-token"), ("newer", "charmer token")):
             folder = util.state_dir() / "scopes" / name
@@ -238,14 +239,14 @@ esac
         root = util.install_root()
         for version in ("2.6.1", "3.0.0"):
             util.write_json(root / "versions" / version / "MANIFEST.json", dict(version=version, target="test"))
-        for enabled, active, restore in (("no", "yes", ["start"]), ("yes", "no", ["enable"]),
-                                         ("yes", "yes", ["enable", "start"]), ("no", "no", [])):
+        for enabled, active, restore in (("no", "no", None), ("no", "yes", ["start"]), ("yes", "no", ["enable"]),
+                                         ("yes", "yes", ["enable", "start"])):
             with self.subTest(enabled=enabled, active=active), patch.dict(os.environ, ENABLED=enabled, ACTIVE=active):
                 update._switch(root, "2.6.1", "3.0.0")
                 self.calls.write_text("")
                 self.assertTrue(importer.takeover(False))
                 update.rollback(lambda _: True)
-                calls = ["is-enabled", "is-active", "disable --now", *restore]
+                calls = ["is-enabled", "is-active", *(["disable --now", *restore] if restore else [])]
                 self.assertEqual(self.calls.read_text().splitlines(), [f"--user {cmd} {self.unit.name}" for cmd in calls])
 
     def test_no_unit(self):

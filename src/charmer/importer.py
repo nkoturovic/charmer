@@ -219,6 +219,8 @@ def _disable_unit():
         active = systemctl("is-active")
     except FileNotFoundError:
         return
+    if not (enabled or active):
+        return  # Nothing to change, and nothing a later rollback should restore.
     # Save what rollback must restore before changing either state.
     with catalog.edit_config() as config:
         config.setdefault("imported", {}).update(unit_disabled=enabled, unit_stopped=active)
