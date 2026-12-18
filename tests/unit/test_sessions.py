@@ -110,8 +110,8 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(sessions.every(), [recent, running])
 
     def hook(self, event, epoch=3, **payload):
-        text, status = sessions.hook(event, self.sid, epoch, json.dumps(payload))
-        self.assertEqual(status, 0)
+        text = sessions.hook(event, self.sid, epoch, json.dumps(payload))
+        self.assertIsInstance(text, str)
         return json.loads(text) if text else None
 
     def test_start_follows_runtime_id_without_moving_the_project(self):
@@ -149,20 +149,17 @@ class SessionsTest(unittest.TestCase):
             self.scope.picker_models.assert_called_with(self.folder)
             load.assert_not_called()
 
-    def test_failure_is_silent_except_for_fixed_premodel_deny(self):
-        self.scope.picker_models.side_effect = RuntimeError("broken file")
-        denied = self.hook("premodel", to_model="first")
-        self.assertIsNotNone(denied, "a failed picker check must produce the fixed deny")
-        self.assertEqual(denied["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertNotIn("broken file", str(denied))
-        text, status = sessions.hook("premodel", self.sid, 3, "{")
-        self.assertEqual((json.loads(text), status), (denied, 0))
-        for event in ("start", "postmodel"):
-            self.assertEqual(sessions.hook(event, self.sid, 3, "{"), ("", 0))
-        self.assertIsNone(self.hook("postmodel", to_model="first", source="sdk"))
-        self.scope.picker_models.side_effect = None
+    def test_hook_leaves_failures_to_the_cli(self):
+        for event in ("start", "premodel", "postmodel"):
+            with self.subTest(event=event), self.assertRaises(json.JSONDecodeError):
+                sessions.hook(event, self.sid, 3, "{")
         self.scope.picker_models.return_value = set()
-        self.assertEqual(self.hook("premodel", to_model="first"), denied)
+        with self.assertRaisesRegex(ValueError, "missing model or picker"):
+            self.hook("premodel", to_model="first")
+        self.scope.picker_models.side_effect = RuntimeError("broken file")
+        for event in ("premodel", "postmodel"):
+            with self.subTest(event=event), self.assertRaisesRegex(RuntimeError, "broken file"):
+                self.hook(event, to_model="first", source="sdk")
 
     def test_postmodel_only_user_switch_at_current_epoch(self):
         for source, target, epoch in (("auto", "first", 3), ("command", "other", 3),
@@ -181,6 +178,8 @@ class SessionsTest(unittest.TestCase):
         result = self.hook("postmodel", source="picker", to_model="first", from_model="second")
         self.assertIn("press s", result["systemMessage"])
         self.assertIn("/model second", result["systemMessage"])
-        result = self.hook("postmodel", source="picker", to_model="first")
-        self.assertIn('remove "model": "first" from ~/.claude/settings.json', result["systemMessage"])
+        for previous in (None, "charmer-sol-high[1m]", "CHARMER-ASTRA-MAX"):
+            result = self.hook("postmodel", source="picker", to_model="first", from_model=previous)
+            self.assertIn('remove "model": "first" from ~/.claude/settings.json', result["systemMessage"])
+            self.assertNotIn("/model charmer-", result["systemMessage"].lower())
         self.assertEqual(util.read_json(self.settings), {"model": "first"})

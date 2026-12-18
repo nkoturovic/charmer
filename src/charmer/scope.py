@@ -107,15 +107,22 @@ def _permissions(cwd, options, key_file):
         deny.extend(("Agent(fork)", "Agent(claude)"))
     # Skill(name) in agent front matter removes the entire Skill tool.
     deny.extend(f"Skill({name})" for name in SKILLS)
-    deny += ["Edit(~/.claude/dev-mods/**)", "Read(~/.config/charmer/**)", "Read(~/.local/share/charmer/**)",
-             "Read(~/.config/anthropic/**)", "Read(~/.claude/.credentials.json)",
-             "Edit(~/.local/state/charmer/**)", "Edit(~/.config/charmer/**)"]
     home = util.home()
+    resolved = home.resolve()
+    # On a linked home the client may match either absolute spelling, regardless of how it expands ~.
+    roots = ["~"] if home == resolved else ["~", f"/{home}", f"/{resolved}"]
+    for root in roots:
+        deny += [f"Edit({root}/.claude/dev-mods/**)", f"Read({root}/.config/charmer/**)",
+                 f"Read({root}/.local/share/charmer/**)", f"Read({root}/.config/anthropic/**)",
+                 f"Read({root}/.claude/.credentials.json)", f"Edit({root}/.local/state/charmer/**)",
+                 f"Edit({root}/.config/charmer/**)"]
     if key_file:
         path = Path(key_file).expanduser().resolve()
-        if not any(p in path.parents for p in (util.config_dir(), util.data_dir(), home / ".config/anthropic")):
-            shown = f"~/{path.relative_to(home)}" if path.is_relative_to(home) else f"/{path}"
-            deny.append(f"Read({shown})")
+        covered = (".config/charmer", ".local/share/charmer", ".config/anthropic")
+        if not path.is_relative_to(resolved):
+            deny.append(f"Read(/{path})")
+        elif not any(resolved / folder in path.parents for folder in covered):
+            deny.extend(f"Read({root}/{path.relative_to(resolved)})" for root in roots)
     if "WSL_DISTRO_NAME" in os.environ or "microsoft" in os.uname().release.lower():
         for folder in (".claude", "AppData/Roaming/Anthropic"):
             deny.extend(f"{tool}(//mnt/c/Users/*/{folder}/**)" for tool in ("Read", "Edit"))

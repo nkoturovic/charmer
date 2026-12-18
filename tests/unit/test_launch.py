@@ -3,10 +3,10 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, call, patch
 
 import charmer
-from charmer import catalog, launch, scope, util
+from charmer import catalog, gateway, launch, scope, util
 from charmer.launch import Target, prepare
 from charmer.util import CharmerError
 
@@ -29,7 +29,7 @@ class LaunchTest(unittest.TestCase):
         self.claude = self.enterContext(patch.object(charmer, "claude", create=True))
         self.claude.path.return_value = Path("/owned/client")
         self.connected = self.enterContext(patch("charmer.creds.connected", return_value={"openai": "account"}))
-        self.gateway = self.enterContext(patch("charmer.gateway.ensure"))
+        self.gateway = self.enterContext(patch.object(launch, "gateway"))
         self.run = self.enterContext(patch("subprocess.run"))
         self.exec = self.enterContext(patch("os.execve"))
 
@@ -52,7 +52,7 @@ class LaunchTest(unittest.TestCase):
         self.assertNotIn("private-value", text)
         self.assertEqual(list(util.home().iterdir()), [self.cwd])
         self.claude.verify.assert_not_called()
-        self.gateway.assert_not_called()
+        self.assertEqual(self.gateway.mock_calls, [])
         with self.assertRaises(CharmerError):
             prepare(Target(), [])
 
@@ -83,7 +83,26 @@ class LaunchTest(unittest.TestCase):
         self.parent["profile"] = "removed"
         with self.assertRaises(CharmerError) as caught:
             prepare(Target("resume", session=self.parent), [])
-        self.assertEqual(caught.exception.fix, "charmer -r parent --profile NAME")
+        self.assertEqual(caught.exception.fix, "choose a name from charmer profile list")
+
+    def test_resume_keeps_the_connection_fix(self):
+        for lead, fix in (("opus", "charmer providers sign-in claude"),
+                          ("or-gpt", "charmer providers set-key openrouter")):
+            with self.subTest(lead=lead):
+                rec = dict(self.parent, profile=None, lineup={"lead": lead})
+                with self.assertRaisesRegex(CharmerError, "not connected") as caught:
+                    prepare(Target("resume", session=rec), [])
+                self.assertEqual(caught.exception.fix, fix)
+
+    def test_resume_offers_a_different_profile_for_invalid_models_or_efforts(self):
+        for doc in ({"lead": "retired"}, {"lead": "haiku"}, {"lead": "sol:never"},
+                    {"lead": "sol", "agents": {"cm-reviewer": "sol:ultracode"}}):
+            rec = dict(self.parent, profile=None, lineup=doc)
+            for action, flag in (("resume", ""), ("fork", " --fork")):
+                with self.subTest(doc=doc, action=action):
+                    with self.assertRaises(CharmerError) as caught:
+                        prepare(Target(action, session=rec), [])
+                    self.assertEqual(caught.exception.fix, f"charmer -r parent{flag} --profile NAME")
 
     def test_direct_and_native_policy(self):
         doc = {"lead": "sol:ultracode"}
@@ -159,12 +178,22 @@ class LaunchTest(unittest.TestCase):
         self.exec.side_effect = lambda *args: self.assertEqual(Path.cwd(), self.cwd)
         launch.perform(plan)
         self.claude.verify.assert_called_once_with()
-        self.gateway.assert_called_once_with(interactive=False)
+        self.gateway.ensure.assert_called_once_with(interactive=False)
         self.exec.assert_called_once_with("/owned/client", plan.argv, plan.env)
         saved = util.read_json(util.state_dir() / "records/parent.json")
         self.assertEqual(saved["epoch"], 3)
         self.assertTrue(saved["last_used"])
         self.assertTrue((scope.dir_for("parent") / "settings.json").exists())
+
+    def test_healthy_gateway_applies_before_writing_session_files(self):
+        self.gateway.ensure.side_effect = gateway.ensure
+        running = gateway.Gateway(1, "ours", None)
+        self.enterContext(patch.object(gateway, "find", return_value=running))
+        self.enterContext(patch.object(gateway, "_healthy", return_value=True))
+        with patch.object(scope, "write", self.gateway.write):
+            launch.perform(prepare(self.new, []))
+        self.assertEqual(self.gateway.mock_calls, [call.ensure(interactive=False), call.apply(),
+                                                  call.write(ANY, ANY, ANY, ANY)])
 
     def test_missing_project_folder(self):
         self.parent["cwd"] = str(util.home() / "old project")
@@ -185,7 +214,7 @@ class LaunchTest(unittest.TestCase):
         with self.assertRaisesRegex(CharmerError, "openai") as caught:
             launch.perform(plan)
         self.assertEqual(caught.exception.fix, "charmer providers sign-in chatgpt")
-        self.gateway.assert_not_called()
+        self.assertEqual(self.gateway.mock_calls, [])
 
     def test_exec_failure_cleanup(self):
         def forget(record):
@@ -222,16 +251,18 @@ class LaunchTest(unittest.TestCase):
         util.write_json(path, {"projects": {str(folder / "other"): {"hasTrustDialogAccepted": True}}})
         self.assertTrue(launch.trust_needed())
         self.new.interactive = True
+        confirm = self.enterContext(patch("charmer.tui.confirm", return_value=False))
         launch.perform(prepare(self.new, ["-p", "hello"]))
+        confirm.assert_not_called()
         self.run.assert_not_called()
         os.environ.update(CLAUDE_CONFIG_DIR="elsewhere", ANTHROPIC_AUTH_TOKEN="old")
-        answer = self.enterContext(patch("sys.stdin")).readline
-        answer.return_value = "\n"
-        with patch("sys.stderr"), self.assertRaisesRegex(CharmerError, "cancelled"):
+        with self.assertRaisesRegex(CharmerError, "cancelled"):
             launch.perform(prepare(self.new, []))
+        confirm.assert_called_once_with("Trust the session folder", ANY, "Open Claude Code")
+        self.assertIn("Choose 'Yes, I trust this folder', then type /exit.", confirm.call_args.args[1])
         self.run.assert_not_called()
-        answer.return_value = "y\n"
-        with patch("sys.stderr"), self.assertRaisesRegex(CharmerError, "not trusted"):
+        confirm.return_value = True
+        with self.assertRaisesRegex(CharmerError, "not trusted"):
             launch.perform(prepare(self.new, []))
         self.exec.assert_called_once()
         self.run.assert_called_once()
@@ -248,6 +279,5 @@ class LaunchTest(unittest.TestCase):
         self.assertTrue(doc["apiKeyHelper"].endswith(" token"))
         self.assertEqual(doc["env"]["ANTHROPIC_BASE_URL"], "http://127.0.0.1:18317")
         self.run.side_effect = lambda *a, **kw: util.write_json(path, {"projects": {str(folder): {"hasTrustDialogAccepted": True}}})
-        with patch("sys.stderr"):
-            launch.perform(prepare(self.new, []))
+        launch.perform(prepare(self.new, []))
         self.assertEqual(self.exec.call_count, 2)
