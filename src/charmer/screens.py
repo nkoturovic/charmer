@@ -436,10 +436,15 @@ def _resume(ui, rec, action):
 
 def _next_lineup(ui, rec):
     names = profiles.names()
-    pick = tui.choose("On the next resume", names + ([] if rec["no_subagents"] else ["Change one agent"]))
+    changes = ["Change the lead"] + ([] if rec["no_subagents"] else ["Change one agent"])
+    pick = tui.choose("On the next resume", names + changes)
     if pick is None:
         return ""
     if pick == len(names):
+        role = "lead"
+        if not (ref := _picker(ui, role, "Choose a lead")):
+            return ""
+    elif pick > len(names):
         label = _choice("Choose an agent", [role.removeprefix("cm-") for role in ROLES])
         if not label:
             return ""
@@ -454,7 +459,10 @@ def _next_lineup(ui, rec):
             doc = current["lineup"] or profiles.get(current["profile"])
             doc.pop("seed", None)
             agents = doc.setdefault("agents", {})
-            if ref:
+            if role == "lead":
+                doc["lead"] = ref
+                current["lead"] = None  # A new lead replaces an earlier /model choice.
+            elif ref:
                 agents[role] = ref
             else:
                 agents.pop(role, None)

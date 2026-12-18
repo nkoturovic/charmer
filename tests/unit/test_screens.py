@@ -172,6 +172,14 @@ class Screens(unittest.TestCase):
         self.assertIn("implementer-light", roles)
         self.assertNotIn("cm-", roles)
 
+    def test_session_lead_change(self):
+        rec = sessions.new(Path.cwd(), lineup={"lead": "mistral-large:medium"}, no_subagents=True)
+        rec["lead"] = "charmer-mistral-nano-high[1m]"
+        sessions.save(rec)
+        self.play("se", curses.KEY_END, "\n/flash\n\nqq")
+        saved = sessions.load(rec["id"])
+        self.assertEqual((saved["lineup"], saved["lead"], saved["no_subagents"]), ({"agents": {}, "lead": "mistral-flash:high"}, None, True))
+
     def test_unavailable_lead_offers_ready_profiles_without_writing(self):
         rec = sessions.new(Path.cwd(), lineup={"lead": "removed"})
         sessions.save(rec)

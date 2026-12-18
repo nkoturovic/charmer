@@ -50,7 +50,8 @@ charmer sessions forget --ended [--older-than DAYS] [--yes]
 ```
 
 In Sessions (**s**), **Space** limits the list to this folder, **v** shows
-both IDs and **e** changes the next lineup. Records never expire. **x** or
+both IDs and **e** changes the next lineup: a profile, the lead or one
+agent. Records never expire. **x** or
 `forget` removes charmer's record and generated files, **not** the Claude
 Code conversation. `--ended` means all stopped sessions; `--older-than 30d`
 limits that to those last used more than 30 days ago.
