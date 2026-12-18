@@ -45,7 +45,8 @@ class SessionsTest(unittest.TestCase):
         sessions.save(other)
         for text in (self.sid, self.sid[:8]):
             self.assertEqual(sessions.find(text), self.rec)
-        self.assertEqual(sessions.find(other["runtime_id"]), other)
+        for text in (other["runtime_id"], other["runtime_id"][:8]):
+            self.assertEqual(sessions.find(text), other)
         with self.assertRaises(CharmerError):
             sessions.find(self.sid[:5])
         sessions.rename(other, "my run")

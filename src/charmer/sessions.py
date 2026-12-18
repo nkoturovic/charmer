@@ -62,7 +62,9 @@ def find(text):
     records = every()
     for field in ("id", "prefix", "title", "runtime_id"):
         if field == "prefix":
-            matches = [r for r in records if len(text) >= 6 and r["id"].startswith(text)]
+            # The exit hint shows Claude Code's ID, which people shorten the same way.
+            matches = [r for r in records
+                       if len(text) >= 6 and (r["id"].startswith(text) or r["runtime_id"].startswith(text))]
         else:
             matches = [r for r in records if r[field] == text]
         if len(matches) == 1:

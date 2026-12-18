@@ -36,8 +36,9 @@ or testing provider access. Previews include any prompt after `--`.
 | Follow a different profile from now on | `charmer -r SESSION --profile work` |
 | Branch the conversation without changing the original | `charmer -r SESSION --fork` |
 
-Use a full ID, a unique prefix of at least six characters, an exact title
-or Claude Code's current session ID; `--resume` and `--continue` work too.
+Use a full ID or Claude Code's current session ID, a unique prefix of at
+least six characters of either, or an exact title; `--resume` and
+`--continue` work too.
 Exit before resuming. Resume returns to the original folder and rereads the
 profile. You can fork a running session from another terminal with `-r` or
 `-c`. Forks **share project files**.
