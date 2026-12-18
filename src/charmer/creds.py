@@ -147,14 +147,10 @@ def sign_in(pool, no_browser=False):
     if not consent_current(pool):
         raise CharmerError("personal use has not been confirmed", "review the terms in Providers and models")
     require_human()
-    cwd = util.private_dir(gateway.workdir())
-    if (cwd / ".env").exists():
-        raise CharmerError("the gateway would load a .env file", f"move .env out of {util.clean(cwd)}")
-    util.private_dir(util.data_dir() / "auth")
+    argv = gateway.login_argv(pool, no_browser)
     gateway.apply()
     before = _records(pool)
-    argv = gateway.login_argv(pool, no_browser)
-    code = subprocess.run(argv, cwd=cwd, env=gateway.child_env()).returncode
+    code = subprocess.run(argv, cwd=gateway.workdir(), env=gateway.child_env()).returncode
     if code == 13:
         raise CharmerError("the sign-in port is busy", "finish any other sign-in and try again")
     if code in (130, -signal.SIGINT):

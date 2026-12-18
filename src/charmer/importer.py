@@ -2,11 +2,9 @@
 
 import hashlib
 import os
-import signal
 import socket
 import subprocess
 import sys
-import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -66,6 +64,9 @@ def _provider(name, doc, cat, new, skipped):
                         base_url=p["base_url"], family=p["independence_family"])
         auth = p["auth"]
         if auth["kind"] != "none":
+            if provider["base_url"].lower().startswith("http://"):
+                skipped.append(f"{name}: use https, or no key")
+                return
             provider["key_name"] = auth["secret_ref"].removeprefix("env:")
         if auth["kind"] == "header":
             provider["key_header"] = "x-api-key"
@@ -180,16 +181,14 @@ def run():
     return new["imported"]
 
 
-def takeover(interactive):
+def takeover(interactive, yes=False):
     state = _old_root("XDG_STATE_HOME", util.state_dir())
-    processes = [argv for _, uid, argv in util.processes() if uid == os.getuid()]
     active = [util.clean(p.parent.name) for p in (state / "scopes").glob("*/settings.json")
-              if any(util.has_args(argv, "--add-dir", p.parent) for argv in processes)
-              and "charmer-gateway-token" in util.read_json(p).get("apiKeyHelper", "")]
+              if util.session_pid(p.parent) and "charmer-gateway-token" in util.read_json(p).get("apiKeyHelper", "")]
     warning = ""
     if util.read_json(state / "gateway/persistence-hold.json", {}).get("holds"):
         warning = "charmer 2 recorded an unsaved sign-in refresh; after the switch a provider may ask you to sign in again."
-    if active:
+    if active and not yes:
         message = "These sessions were started by charmer 2 and will lose their models: " + ", ".join(active)
         fix = "Exit them and resume them with charmer -r."
         if not interactive:
@@ -199,20 +198,28 @@ def takeover(interactive):
             return False
     elif warning:
         print(warning, file=sys.stderr)
-    unit = util.home() / ".config/systemd/user/charmer-gateway.service"
-    if unit.is_file():
-        with suppress(FileNotFoundError):
-            result = subprocess.run(["systemctl", "--user", "disable", "--now", unit.name], capture_output=True)
-            if result.returncode == 0:
-                with catalog.edit_config() as config:
-                    config.setdefault("imported", {})["unit_disabled"] = True
+    _disable_unit()
     old = gateway.find()
     if old and old.kind == "charmer2":
-        with suppress(ProcessLookupError):
-            os.kill(old.pid, signal.SIGTERM)
-        deadline = time.monotonic() + 30
-        while gateway.find() == old:
-            if time.monotonic() >= deadline:
-                raise CharmerError("charmer 2's gateway did not stop after 30 seconds", "charmer gateway status")
-            time.sleep(0.1)
+        gateway.terminate(old)
     return True
+
+
+def _disable_unit():
+    unit = util.home() / ".config/systemd/user/charmer-gateway.service"
+    if not unit.is_file():
+        return
+
+    def systemctl(*args):
+        command = ["systemctl", "--user", *args, unit.name]
+        return subprocess.run(command, capture_output=True).returncode == 0
+
+    try:
+        enabled = systemctl("is-enabled")
+        active = systemctl("is-active")
+    except FileNotFoundError:
+        return
+    # Save what rollback must restore before changing either state.
+    with catalog.edit_config() as config:
+        config.setdefault("imported", {}).update(unit_disabled=enabled, unit_stopped=active)
+    systemctl("disable", "--now")
