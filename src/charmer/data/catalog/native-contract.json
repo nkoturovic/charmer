@@ -1,0 +1,27 @@
+{
+ "verified": [
+  {
+   "manifest_sha256": "98571b703d7e5d3f0b15b4a2de5f71d2c81e867dfd1d3c37e5d19649bc97cab4",
+   "platforms": {
+    "darwin-arm64": {
+     "sha256": "366bea1a9845844a54b928f99fb746a1c1924c3eaceac684b9f601e7a65d5148",
+     "size": 332306800
+    },
+    "darwin-x64": {
+     "sha256": "172c1ec0299008064dc4247800cdfa93099a24d820832b159ca30295f8e4bdc0",
+     "size": 311676112
+    },
+    "linux-arm64": {
+     "sha256": "c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588",
+     "size": 343139912
+    },
+    "linux-x64": {
+     "sha256": "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa",
+     "size": 319918768
+    }
+   },
+   "version": "2.1.352"
+  }
+ ],
+ "version": 2
+}
