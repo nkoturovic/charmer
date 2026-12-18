@@ -36,9 +36,10 @@ or testing provider access. Previews include any prompt after `--`.
 | Branch the conversation without changing the original | `charmer -r SESSION --fork` |
 
 Use a full ID, a unique prefix of at least six characters, an exact title
-or Claude Code's current session ID. Exit before resuming. Resume returns
-to the original folder and rereads the profile. You can fork a running
-session from another terminal with `-r` or `-c`. Forks **share project files**.
+or Claude Code's current session ID; `--resume` and `--continue` work too.
+Exit before resuming. Resume returns to the original folder and rereads the
+profile. You can fork a running session from another terminal with `-r` or
+`-c`. Forks **share project files**.
 
 ```text
 charmer sessions list [--here] [--json]

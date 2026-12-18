@@ -212,6 +212,8 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.assertEqual(self.launch.prepare.call_args.args[0], expected)
         self.invoke("-c")
         self.assertEqual(self.launch.prepare.call_args.args[0].action, "resume")
+        self.invoke("--resume", "its-id")  # the form Claude Code's exit hint prints
+        self.sessions.find.assert_called_with("its-id")
         self.sessions.latest_for.return_value = None
         self.invoke("-c", status=1)
         self.invoke(status=1, stdin="yes\n")

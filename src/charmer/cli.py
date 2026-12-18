@@ -133,8 +133,9 @@ def _parse(argv):
     root.set_defaults(verb=None, json=False, yes=False, no_subagents=False, model=None, error=root.error)
     root.add_argument("--profile", metavar="NAME", help=HELP["--profile"])
     resume = root.add_mutually_exclusive_group()
-    resume.add_argument("-r", nargs="?", const="", metavar="SESSION", help=HELP["-r"])
-    resume.add_argument("-c", action="store_true", help=HELP["-c"])
+    # Claude Code's exit hint names the long form.
+    resume.add_argument("-r", "--resume", dest="r", nargs="?", const="", metavar="SESSION", help=HELP["-r"])
+    resume.add_argument("-c", "--continue", dest="c", action="store_true", help=HELP["-c"])
     for flag in ("--fork", "--line", "--no-color", "--print-launch", "--version"):
         root.add_argument(flag, action="store_true", help=HELP[flag])
     forms = {
