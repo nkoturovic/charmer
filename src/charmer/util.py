@@ -52,9 +52,17 @@ def launcher():
 
 
 def private_dir(path):
+    """Create the missing folders of `path` with mode 0700; existing folders keep their mode."""
     path = Path(path)
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(path, 0o700)
+    missing = []
+    folder = path
+    while not folder.exists():
+        missing.append(folder)
+        folder = folder.parent
+    for folder in reversed(missing):
+        with contextlib.suppress(FileExistsError):
+            folder.mkdir(mode=0o700)
+            os.chmod(folder, 0o700)  # mkdir's mode is reduced by the umask
     return path
 
 
