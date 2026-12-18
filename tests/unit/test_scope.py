@@ -100,6 +100,7 @@ class ScopeTest(unittest.TestCase):
         self.assertTrue(skill.endswith("!`'/opt/my tools/charmer' lineup '$ARGUMENTS'`\n"))
         lead = (self.folder / "lead.md").read_text().split("## Session lineup\n")[1]
         self.assertIn(f"charmer -r {self.record['id']}", lead)
+        self.assertIn("run `charmer doctor`", lead)
         self.assertNotIn("fixed", lead)
         self.assertIn("702000", lead)
         self.assertIn("For `/model`, press `s`", lead)

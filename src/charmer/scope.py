@@ -269,6 +269,7 @@ Context window: {win.tokens} tokens; compaction trigger: {win.trigger}.
 Follow the highest lineup_generation. After a change, ask for `/reload-plugins` and spawn fresh agents.
 For `/model`, press `s` for this session only. Enter also changes plain `claude`.
 Session {record['id']}. Resume with `charmer -r {record['id']}`.
+For a problem with charmer itself, run `charmer doctor` and give the user its fixes to run.
 """)
     util.write_json(folder / "settings.json", doc, compact=True)
     return folder
