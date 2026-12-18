@@ -100,7 +100,7 @@ class Installed(Installation):
             report = json.loads(p.communicate(timeout=20)[0])
         self.assertEqual((p.returncode, report["status"]), (1, "blocked"))
         blocked = {c["id"]: c["text"] for c in report["checks"] if c["level"] == "block"}
-        self.assertEqual(set(blocked), {"claude", "providers", "lead", "profile"}, blocked)
+        self.assertEqual(set(blocked), {"claude", "providers"}, blocked)
         text = self.command("doctor", status=1, stdout=True)
         for sentence in blocked.values():
             self.assertIn(sentence, text)

@@ -82,6 +82,13 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(discover.listing("box", catalog.load()),
                          [Found("box", "Long:Model", "A B", 75000, ["low"]), Found("box", "small", "small", None, ["max"])])
         self.assertFalse(self.get.call_args.kwargs["headers"])
+        with catalog.edit_config() as doc:
+            doc["providers"]["hub"] = {"kind": "anthropic", "name": "Hub", "base_url": "https://hub.example",
+                                       "key_name": "HUB_KEY"}
+        self.keys["HUB_KEY"] = "hub-secret"
+        self.responses["https://hub.example/v1/models"] = {"data": [{"id": "hub-model"}]}
+        self.assertEqual(discover.listing("hub", catalog.load()), [Found("hub", "hub-model", "hub-model")])
+        self.assertEqual(self.get.call_args.kwargs["headers"], {"Authorization": "Bearer hub-secret"})
 
     def test_progress_precedes_each_listing(self):
         self.connect("mistral", "mistral")

@@ -74,7 +74,9 @@ def listing(provider_id, cat, registry=None):
         if not spec:
             if "kind" not in catalog.config()["providers"].get(provider_id, {}):
                 return []
-            spec = {"url": provider["base_url"].rstrip("/") + "/models", "auth": "key_name" in provider}
+            # An OpenAI-style address already ends in /v1; an Anthropic-style one does not.
+            path = "/models" if provider["kind"] == "openai" else "/v1/models"
+            spec = {"url": provider["base_url"].rstrip("/") + path, "auth": "key_name" in provider}
         headers = {}
         if spec["auth"]:
             key = creds.keys()[provider["key_name"]]
