@@ -1,0 +1,80 @@
+diff --git a/internal/auth/claude/oauth_server.go b/internal/auth/claude/oauth_server.go
+--- a/internal/auth/claude/oauth_server.go
++++ b/internal/auth/claude/oauth_server.go
+@@ -87,7 +87,7 @@
+ 	mux.HandleFunc("/success", s.handleSuccess)
+ 
+ 	s.server = &http.Server{
+-		Addr:         fmt.Sprintf(":%d", s.port),
++		Addr:         fmt.Sprintf("127.0.0.1:%d", s.port),
+ 		Handler:      mux,
+ 		ReadTimeout:  10 * time.Second,
+ 		WriteTimeout: 10 * time.Second,
+@@ -298,7 +298,7 @@
+ // Returns:
+ //   - bool: True if the port is available, false otherwise
+ func (s *OAuthServer) isPortAvailable() bool {
+-	addr := fmt.Sprintf(":%d", s.port)
++	addr := fmt.Sprintf("127.0.0.1:%d", s.port)
+ 	listener, err := net.Listen("tcp", addr)
+ 	if err != nil {
+ 		return false
+diff --git a/internal/auth/codex/oauth_server.go b/internal/auth/codex/oauth_server.go
+--- a/internal/auth/codex/oauth_server.go
++++ b/internal/auth/codex/oauth_server.go
+@@ -86,7 +86,7 @@
+ 	mux.HandleFunc("/success", s.handleSuccess)
+ 
+ 	s.server = &http.Server{
+-		Addr:         fmt.Sprintf(":%d", s.port),
++		Addr:         fmt.Sprintf("127.0.0.1:%d", s.port),
+ 		Handler:      mux,
+ 		ReadTimeout:  10 * time.Second,
+ 		WriteTimeout: 10 * time.Second,
+@@ -299,7 +299,7 @@
+ // Returns:
+ //   - bool: True if the port is available, false otherwise
+ func (s *OAuthServer) isPortAvailable() bool {
+-	addr := fmt.Sprintf(":%d", s.port)
++	addr := fmt.Sprintf("127.0.0.1:%d", s.port)
+ 	listener, err := net.Listen("tcp", addr)
+ 	if err != nil {
+ 		return false
+diff --git a/internal/auth/claude/charmer_loopback_oauth_test.go b/internal/auth/claude/charmer_loopback_oauth_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/auth/claude/charmer_loopback_oauth_test.go
+@@ -0,0 +1,14 @@
++package claude
++
++import "testing"
++
++func TestCharmerLoopback(t *testing.T) {
++	server := NewOAuthServer(0)
++	if err := server.Start(); err != nil {
++		t.Fatal(err)
++	}
++	defer server.Stop(t.Context())
++	if got := server.server.Addr; got != "127.0.0.1:0" {
++		t.Fatalf("callback address = %q", got)
++	}
++}
+diff --git a/internal/auth/codex/charmer_loopback_oauth_test.go b/internal/auth/codex/charmer_loopback_oauth_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/auth/codex/charmer_loopback_oauth_test.go
+@@ -0,0 +1,14 @@
++package codex
++
++import "testing"
++
++func TestCharmerLoopback(t *testing.T) {
++	server := NewOAuthServer(0)
++	if err := server.Start(); err != nil {
++		t.Fatal(err)
++	}
++	defer server.Stop(t.Context())
++	if got := server.server.Addr; got != "127.0.0.1:0" {
++		t.Fatalf("callback address = %q", got)
++	}
++}

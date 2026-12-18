@@ -1,0 +1,82 @@
+diff --git a/internal/auth/codex/openai_auth.go b/internal/auth/codex/openai_auth.go
+--- a/internal/auth/codex/openai_auth.go
++++ b/internal/auth/codex/openai_auth.go
+@@ -38,6 +38,7 @@
+ 	httpClient        *http.Client
+ 	siwcAgentNameHint string
+ 	refreshJournal    RefreshJournal
++	noOuterJournal    bool
+ }
+ 
+ var codexRefreshGroup sync.Map // refresh token -> *outerRefreshCall
+@@ -76,6 +77,7 @@
+ 		httpClient:        util.SetProxy(&sdkCfg, &http.Client{}),
+ 		siwcAgentNameHint: agentNameHint,
+ 		refreshJournal:    journal,
++		noOuterJournal:    cfg != nil && cfg.KVStore.Disabled,
+ 	}
+ }
+ 
+@@ -234,7 +236,11 @@
+ 	refreshCtx, cancelRefresh := context.WithTimeout(context.WithoutCancel(ctx), codexRefreshTimeout)
+ 	defer cancelRefresh()
+ 	call.err = codexRefreshReadiness(refreshCtx, "Codex")
+-	if call.err == nil {
++	// Keep single-flight, but do not leave a second copy of rotated credentials
++	// in the auth directory when the gateway has persistence disabled.
++	if call.err == nil && o.noOuterJournal {
++		call.tokens, call.err = o.refreshTokensSingleFlight(refreshCtx, refreshToken)
++	} else if call.err == nil {
+ 		call.tokens, call.err = journalRefresh(refreshCtx, o.journal(ctx), ClientID, refreshToken, func() (*CodexTokenData, error) {
+ 			return o.refreshTokensSingleFlight(refreshCtx, refreshToken)
+ 		}, decodeRefreshReceipt)
+@@ -275,6 +281,9 @@
+ 
+ 	if resp.StatusCode != http.StatusOK {
+ 		errResponse := fmt.Errorf("token refresh failed with status %d: %s", resp.StatusCode, string(body))
++		if o.noOuterJournal && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) {
++			return nil, errResponse
++		}
+ 		if isNonRetryableRefreshErr(errResponse) {
+ 			return nil, errResponse
+ 		}
+diff --git a/internal/auth/codex/charmer_codex_refresh_test.go b/internal/auth/codex/charmer_codex_refresh_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/auth/codex/charmer_codex_refresh_test.go
+@@ -0,0 +1,35 @@
++package codex
++
++import (
++	"io"
++	"net/http"
++	"os"
++	"strings"
++	"testing"
++
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
++)
++
++func TestCharmerTransientRefresh(t *testing.T) {
++	cfg := &config.Config{AuthDir: t.TempDir()}
++	cfg.KVStore.Disabled = true
++	client := NewCodexAuth(cfg)
++	calls := 0
++	client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
++		calls++
++		code, body := 200, `{"access_token":"fixture","refresh_token":"new","expires_in":3600}`
++		if calls == 1 {
++			code, body = 503, `{"error":"temporarily_unavailable"}`
++		}
++		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
++	})
++	if _, err := client.RefreshTokens(t.Context(), "fixture"); err == nil || IsRefreshOutcomeUnknown(err) {
++		t.Errorf("wanted a retryable error, got %v", err)
++	}
++	if _, err := client.RefreshTokens(t.Context(), "fixture"); err != nil || calls != 2 {
++		t.Errorf("second exchange: %d calls, %v", calls, err)
++	}
++	if entries, err := os.ReadDir(cfg.AuthDir); err != nil || len(entries) != 0 {
++		t.Errorf("unexpected auth directory entries: %v, %v", entries, err)
++	}
++}

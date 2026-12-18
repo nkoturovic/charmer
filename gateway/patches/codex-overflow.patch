@@ -1,0 +1,156 @@
+diff --git a/internal/runtime/executor/codex_context_error.go b/internal/runtime/executor/codex_context_error.go
+new file mode 100644
+--- /dev/null
++++ b/internal/runtime/executor/codex_context_error.go
+@@ -0,0 +1,27 @@
++package executor
++
++import (
++	"net/http"
++
++	"github.com/MoeForge/moego/ojson"
++	"github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
++)
++
++// Preserve the upstream status and retry semantics until the Messages handler.
++type codexOverflow struct{ statusErr }
++
++func (codexOverflow) PromptTooLong() bool { return true }
++func (e codexOverflow) Unwrap() error     { return e.statusErr }
++
++func codexClaudeFailure(from translator.Format, failure statusErr, body []byte) error {
++	if from != translator.FormatClaude || (failure.code != http.StatusBadRequest && failure.code != http.StatusRequestEntityTooLarge) {
++		return failure
++	}
++	// Check the original body: the gateway also classifies a generic 413 as context_too_large.
++	reason := ojson.GetBytes(body, "error")
++	if reason.Get("code").String() == "context_length_exceeded" ||
++		reason.Get("message").String() == "Your input exceeds the context window of this model. Please adjust your input and try again." {
++		return codexOverflow{failure}
++	}
++	return failure
++}
+diff --git a/internal/runtime/executor/codex_executor_execute.go b/internal/runtime/executor/codex_executor_execute.go
+--- a/internal/runtime/executor/codex_executor_execute.go
++++ b/internal/runtime/executor/codex_executor_execute.go
+@@ -335,7 +335,8 @@
+ 			return resp, errClearReplay
+ 		}
+ 		helps.LogWithRequestID(ctx).Debugf("request error, error status: %d, error message: %s", httpResp.StatusCode, helps.SummarizeErrorBody(httpResp.Header.Get("Content-Type"), b))
+-		err = newCodexStatusErrWithHeadersAndCooling(httpResp.StatusCode, httpResp.Header, b, e.modelLevelCooling())
++		failure := newCodexStatusErrWithHeadersAndCooling(httpResp.StatusCode, httpResp.Header, b, e.modelLevelCooling())
++		err = codexClaudeFailure(from, failure, b)
+ 		return resp, err
+ 	}
+ 	data, errRead := io.ReadAll(httpResp.Body)
+@@ -367,7 +368,7 @@
+ 				}
+ 				return resp, errClearReplay
+ 			}
+-			err = streamErr
++			err = codexClaudeFailure(from, streamErr, terminalBody)
+ 			if detail, hasDetail := helps.ParseCodexUsageWithOutputItems(eventData, outputItemsByIndex, outputItemsFallback); hasDetail {
+ 				reporter.PublishFailureWithDetail(ctx, detail, err)
+ 			}
+diff --git a/internal/runtime/executor/codex_executor_stream.go b/internal/runtime/executor/codex_executor_stream.go
+--- a/internal/runtime/executor/codex_executor_stream.go
++++ b/internal/runtime/executor/codex_executor_stream.go
+@@ -199,7 +199,8 @@
+ 			return nil, errClearReplay
+ 		}
+ 		helps.LogWithRequestID(ctx).Debugf("request error, error status: %d, error message: %s", httpResp.StatusCode, helps.SummarizeErrorBody(httpResp.Header.Get("Content-Type"), data))
+-		err = newCodexStatusErrWithHeadersAndCooling(httpResp.StatusCode, httpResp.Header, data, e.modelLevelCooling())
++		failure := newCodexStatusErrWithHeadersAndCooling(httpResp.StatusCode, httpResp.Header, data, e.modelLevelCooling())
++		err = codexClaudeFailure(from, failure, data)
+ 		return nil, err
+ 	}
+ 
+@@ -308,7 +309,7 @@
+ 						}
+ 						helps.LogWithRequestID(ctx).Debugf("codex executor: bootstrap overload rejection after %d lines / %v, time budget exhausted; delivering in-stream", bufferedFrames, timeSinceStart)
+ 					}
+-					bootstrapTerminalErr = streamErr
++					bootstrapTerminalErr = codexClaudeFailure(from, streamErr, terminalBody)
+ 					break
+ 				}
+ 				if helps.HasMeaningfulCodexOutputDelta(data) {
+@@ -499,7 +500,7 @@
+ 					helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
+ 					reporter.PublishFailure(ctx, streamErr)
+ 					select {
+-					case out <- cliproxyexecutor.StreamChunk{Err: streamErr}:
++					case out <- cliproxyexecutor.StreamChunk{Err: codexClaudeFailure(from, streamErr, terminalBody)}:
+ 					case <-ctx.Done():
+ 					}
+ 					return
+diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
+--- a/sdk/api/handlers/claude/code_handlers.go
++++ b/sdk/api/handlers/claude/code_handlers.go
+@@ -567,6 +567,11 @@
+ 	Error claudeErrorDetail `json:"error"`
+ }
+ 
++func promptTooLong(msg *interfaces.ErrorMessage) bool {
++	var marked interface{ PromptTooLong() bool }
++	return msg != nil && !msg.DirectResponse && errors.As(msg.Error, &marked) && marked.PromptTooLong()
++}
++
+ func (h *ClaudeCodeAPIHandler) toClaudeError(msg *interfaces.ErrorMessage) claudeErrorResponse {
+ 	var retryAfter string
+ 	if msg != nil && msg.Error != nil {
+@@ -589,6 +594,9 @@
+ }
+ 
+ func (h *ClaudeCodeAPIHandler) toClaudeErrorWithResolvedStatus(msg *interfaces.ErrorMessage, rawStatus, status int, statusOverridden bool, retryAfter string) claudeErrorResponse {
++	if promptTooLong(msg) {
++		return claudeErrorResponse{Type: "error", Error: claudeErrorDetail{Type: "invalid_request_error", Message: "prompt is too long"}}
++	}
+ 	errText := http.StatusText(rawStatus)
+ 	var errCause error
+ 	if msg != nil {
+@@ -654,6 +662,9 @@
+ 		errCause = msg.Error
+ 	}
+ 	status, statusOverridden := h.ResolveCooldownStatusCode(rawStatus, errCause)
++	if promptTooLong(msg) {
++		status = http.StatusBadRequest
++	}
+ 	if msg != nil && msg.DirectResponse && !statusOverridden {
+ 		for key, values := range handlers.FilterUpstreamHeaders(msg.Headers) {
+ 			if len(values) == 0 || handlers.IsCPAReservedResponseHeader(key) {
+diff --git a/internal/runtime/executor/charmer_codex_overflow_test.go b/internal/runtime/executor/charmer_codex_overflow_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/runtime/executor/charmer_codex_overflow_test.go
+@@ -0,0 +1,31 @@
++package executor
++
++import (
++	"testing"
++
++	"github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
++)
++
++func TestCharmerCodexOverflow(t *testing.T) {
++	const overflow = `{"error":{"code":"context_length_exceeded"}}`
++	for _, tc := range []struct {
++		status int
++		body   string
++		want   bool
++	}{
++		{400, overflow, true}, {413, overflow, true}, {500, overflow, false},
++		{400, `{"error":{"message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}`, true},
++		{413, `{"error":{"message":"request body too large"}}`, false},
++		{400, `{"error":{"message":"bad context length"}}`, false},
++	} {
++		body := []byte(tc.body)
++		original := newCodexStatusErr(tc.status, body)
++		for _, format := range []translator.Format{translator.FormatClaude, translator.FormatOpenAI} {
++			err := codexClaudeFailure(format, original, body)
++			_, ok := err.(interface{ PromptTooLong() bool })
++			if ok != (tc.want && format == translator.FormatClaude) {
++				t.Errorf("%s %d %s: marked=%v", format, tc.status, tc.body, ok)
++			}
++		}
++	}
++}
