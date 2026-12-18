@@ -114,7 +114,8 @@ def ci(dist):
     query = ["gh", "run", "list", "--workflow", "release.yml", "--commit", sha, "--event", "workflow_dispatch",
              "--json", "databaseId", "--jq", ".[].databaseId"]
     before = set(output(*query).split())
-    run("gh", "workflow", "run", "release.yml", "--ref", sha, "-f", f"ref={sha}")
+    # A dispatch takes a branch, not a commit; the workflow itself checks that the branch head is this commit.
+    run("gh", "workflow", "run", "release.yml", "--ref", RC, "-f", f"ref={sha}")
     for _ in range(30):
         ids = set(output(*query).split()) - before
         if ids:
@@ -365,10 +366,8 @@ def public_check(image):
         print(util.clean(result))
         doc = json.loads(result)
         blocked = {c["id"] for c in doc["checks"] if c["level"] == "block"}
-        # Without a provider there is no usable lead or profile either.
-        expected = {"providers", "lead", "profile"}
-        if mode == "fresh":
-            expected.add("claude")
+        # The 2.6.1 updater already fetched Claude Code; a fresh install has not.
+        expected = {"providers", "claude"} if mode == "fresh" else {"providers"}
         require(doc["status"] == "blocked" and blocked == expected, f"Unexpected {mode} doctor checks: {blocked}")
 
 
