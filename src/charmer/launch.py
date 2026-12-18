@@ -156,8 +156,8 @@ def trust_step():
     path = util.state_dir() / "trust-settings.json"
     env = _environment(catalog.load(), catalog.config()["settings"])
     switches = UPDATES_OFF | scope.client_env()
-    util.write_json(path, {"apiKeyHelper": shlex.quote(util.launcher()) + " token", "env": switches,
-                           "permissions": {"defaultMode": "default"}})
+    util.write_json(path, {"apiKeyHelper": shlex.quote(util.launcher()) + " token", "disableClaudeAiConnectors": True,
+                           "env": switches, "permissions": {"defaultMode": "default"}})
     subprocess.run([str(claude.path()), "--settings", str(path)], cwd=util.private_dir(path.parent / "scopes"),
                    env=env | switches)
     if trust_needed():

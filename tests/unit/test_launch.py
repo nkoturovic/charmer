@@ -277,6 +277,7 @@ class LaunchTest(unittest.TestCase):
         self.assertNotIn("hooks", doc)
         self.assertEqual(doc["permissions"], {"defaultMode": "default"})
         self.assertTrue(doc["apiKeyHelper"].endswith(" token"))
+        self.assertIs(doc["disableClaudeAiConnectors"], True)
         self.assertEqual(doc["env"]["ANTHROPIC_BASE_URL"], "http://127.0.0.1:18317")
         self.run.side_effect = lambda *a, **kw: util.write_json(path, {"projects": {str(folder): {"hasTrustDialogAccepted": True}}})
         launch.perform(prepare(self.new, []))

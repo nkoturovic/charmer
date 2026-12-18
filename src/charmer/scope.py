@@ -165,7 +165,9 @@ def _settings(record, lineup, cat, connected, win, settings):
         hooks[event] = [{"hooks": [hook]}]
     options = lineup.options
     return {
-        "apiKeyHelper": f"{launcher} token", "autoCompactEnabled": True, "availableModels": fence,
+        # The helper key already rules out claude.ai connectors; this stops the client's warning about it.
+        "apiKeyHelper": f"{launcher} token", "disableClaudeAiConnectors": True,
+        "autoCompactEnabled": True, "availableModels": fence,
         "model": lineup.lead.selector, "modelPicker": {"options": rows, "replaceBuiltInOptions": True},
         "disableAllHooks": False, "hooks": hooks, "env": env,
         "disableWorkflows": options["workflows"] == "off" or options["no_subagents"],
