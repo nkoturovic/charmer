@@ -1,0 +1,203 @@
+"""Named profiles, model choices and review assignments."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from charmer import catalog, util
+from charmer.util import CharmerError, clean
+
+ROLES = util.read_json(Path(__file__).with_name("data") / "roles.json")["roles"]
+
+
+@dataclass
+class Binding:
+    key: str
+    effort: str | None
+    selector: str
+    provider: str
+    family: str
+    name: str
+    context: int
+
+
+@dataclass
+class Lineup:
+    lead: Binding
+    agents: dict[str, Binding]
+    unbound: dict[str, str]
+    notes: list[str]
+    options: dict
+    profile: str | None = None
+
+
+def names():
+    return list(catalog.load().profiles)
+
+
+def get(name, cat=None):
+    profiles = (cat or catalog.load()).profiles
+    if name not in profiles:
+        raise CharmerError(f"unknown profile: {clean(name)}", "choose a name from charmer profile list")
+    return profiles[name]
+
+
+def save(name, doc):
+    if not name.strip() or clean(name) != name:
+        raise CharmerError("invalid profile name", "choose a printable name")
+    cat = catalog.load()
+    # Saving does not require signing in to any provider.
+    evaluate(doc, cat, cat.providers)
+    with catalog.edit_config() as config:
+        config["profiles"][name] = {k: v for k, v in doc.items() if k != "seed"}
+
+
+def remove(name):
+    with catalog.edit_config() as config:
+        if name not in config["profiles"]:
+            raise CharmerError(f"no editable profile named {clean(name)}", "choose your own profile from charmer profile list")
+        del config["profiles"][name]
+        if config["settings"]["default_profile"] == name:
+            config["settings"]["default_profile"] = None
+
+
+def copy(src, dst):
+    if dst in names():
+        raise CharmerError(f"profile {clean(dst)} already exists", "choose a new name")
+    save(dst, get(src))
+
+
+def set_default(name):
+    if name is not None:
+        get(name)
+    with catalog.edit_config() as config:
+        config["settings"]["default_profile"] = name
+
+
+def default_name(cat, connected):
+    preferred = catalog.config()["settings"]["default_profile"]
+    for name in (preferred, "balanced", "claude", "openai", "openrouter", "economy"):
+        if name in cat.profiles:
+            try:
+                _pick("lead", cat.profiles[name].get("lead"), cat, connected)
+                return name
+            except CharmerError:
+                continue
+    return None
+
+
+def disconnected(cat, provider):
+    p = cat.providers[provider]
+    if p["disabled"]:
+        fix = f"enable {provider} in charmer.json"
+    elif p.get("via") == "account":
+        pool = "claude" if p["kind"] == "claude-account" else "chatgpt"
+        fix = f"charmer providers sign-in {pool}"
+    else:
+        fix = f"charmer providers set-key {provider}"
+    return CharmerError(f"{clean(p['name'])} ({provider}) is not connected", fix)
+
+
+def _pick(slot, refs, cat, connected):
+    refs = refs if isinstance(refs, list) else [refs]
+    if not refs or not all(isinstance(ref, str) and ref for ref in refs):
+        raise CharmerError(f"{slot} needs a model", "choose MODEL or MODEL:EFFORT from charmer models list")
+    choice = None
+    for ref in refs:
+        key, colon, effort = ref.partition(":")
+        key = catalog.resolve(cat, key)
+        model = cat.models[key]
+        if slot == "lead" and not model["lead"]:
+            raise CharmerError(f"{key} cannot lead a session", "choose a lead from charmer models list")
+        if slot != "lead" and effort == "ultracode":
+            raise CharmerError(f"only the lead can use ultracode, not {slot}", f"use {key} without :ultracode")
+        effort = effort if colon else model["default_effort"]
+        selector = catalog.selector(cat, key, effort)
+        if not choice and catalog.ready(cat, key, connected):
+            family = clean(model["family"]).strip().casefold() or "unknown"
+            choice = Binding(key, effort, selector, model["provider"], family, clean(model["name"]), model["context"])
+    if not choice and slot == "lead":
+        first = catalog.resolve(cat, refs[0].partition(":")[0])
+        raise disconnected(cat, cat.models[first]["provider"])
+    return choice
+
+
+def for_record(record, cat, connected):
+    name = record["profile"]
+    doc = get(name, cat) if name else record["lineup"]
+    saved = record["lead"]
+    if saved:
+        # /model stores a client model id, not a profile reference. Only gateway efforts are in that id.
+        for key, model in cat.models.items():
+            if not model["lead"] or not catalog.ready(cat, key, connected):
+                continue
+            for effort in model["efforts"] or [None]:
+                selector = catalog.selector(cat, key, effort)
+                if catalog.alias(selector.lower()) == catalog.alias(saved.lower()):
+                    ref = f"{key}:{effort}" if catalog.effort_rule(cat, key, effort) else key
+                    doc = dict(doc, lead=ref)
+                    break
+    lineup = evaluate(doc, cat, connected, name)
+    lineup.options["no_subagents"] = record["no_subagents"]
+    if saved and catalog.alias(saved.lower()) != catalog.alias(lineup.lead.selector.lower()):
+        lineup.notes.append(f"The previous /model choice is unavailable. Using {lineup.lead.name}.")
+    return lineup
+
+
+def evaluate(doc, cat, connected, profile=None):
+    lead = _pick("lead", doc.get("lead"), cat, connected)
+    agents, unbound, notes = {}, {}, []
+    if not isinstance(doc.get("agents", {}), dict):
+        raise CharmerError("agents must be an object", "give one model choice per role")
+    for role, refs in doc.get("agents", {}).items():
+        if role not in ROLES or role == "cm-lead":
+            raise CharmerError(f"unknown agent: {clean(role)}", "choose a role from charmer profile show balanced")
+        binding = _pick(role, refs, cat, connected)
+        if not binding:
+            unbound[role] = "no connected provider for this role"
+            continue
+        agents[role] = binding
+        if binding.context < 200000:
+            notes.append(f"{role}: {binding.name} has less than 200,000 tokens of context")
+    options = {"explore": "replace" if "cm-explorer" in agents else "native", "plan": "native",
+               "general_purpose": "off" if agents else "on", "workflows": "native",
+               "compact_percent": doc.get("compact_percent"), "no_subagents": doc.get("no_subagents", False)}
+    for field, choices in (("explore", ("native", "replace", "off")), ("plan", ("native", "off")),
+                           ("general_purpose", ("on", "off")), ("workflows", ("native", "off"))):
+        if field in doc:
+            if doc[field] not in choices:
+                raise CharmerError(f"invalid {field} choice", f"choose one of {', '.join(choices)}")
+            options[field] = doc[field]
+    percent = options["compact_percent"]
+    if percent is not None and not (type(percent) is int and 60 <= percent <= 95):
+        raise CharmerError("invalid compact_percent", "choose a whole number from 60 to 95")
+    lineup = Lineup(lead, agents, unbound, notes, options, profile)
+    for author, normal, high in routing(lineup, cat):
+        family = (lead if author == "cm-lead" else agents[author]).family
+        for reviewer in dict.fromkeys((normal, high)):
+            if reviewer in agents:
+                other = agents[reviewer].family
+                if "unknown" in (family, other):
+                    notes.append(f"{author} and {reviewer}: family unknown")
+                elif family == other:
+                    notes.append(f"{author} and {reviewer}: same-family review ({family})")
+    return lineup
+
+
+def routing(lineup, cat):
+    bindings = {"cm-lead": lineup.lead, **lineup.agents}
+    plain, strong = "cm-reviewer", "cm-reviewer-strong"
+    reviewers = [role for role in (plain, strong) if role in bindings]
+    rows = []
+    for author in ("cm-implementer-light", "cm-implementer", "cm-implementer-strong", "cm-lead"):
+        if author not in bindings:
+            continue
+        family = bindings[author].family
+        different = [role for role in reviewers
+                     if family != "unknown" and bindings[role].family not in (family, "unknown")]
+        candidates = different or reviewers or ["no reviewer bound"]
+        high = candidates[-1]
+        normal = candidates[0] if author == "cm-implementer" else high
+        if author == "cm-implementer-light" and reviewers:
+            normal = "its check"
+        rows.append((author, normal, high))
+    return rows
