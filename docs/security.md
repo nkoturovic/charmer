@@ -84,7 +84,7 @@ and key file. This doesn't restrict other programs running as you.
 | OpenRouter `/api/v1/models` | None |
 | DeepSeek `/models`, Kimi `/coding/v1/models`, Meta and Mistral `/v1/models` | The respective API key |
 | Qwen Token Plan | No request |
-| Your server's list URL or base URL plus `/models` | Its key if required |
+| Your server: its list URL, or the base URL plus `/models` (Chat Completions) or `/v1/models` (Messages) | Its key if required |
 
 Model-list requests don't follow redirects. The gateway can follow provider
 redirects and hostname resolution can change. Use trusted endpoints only.

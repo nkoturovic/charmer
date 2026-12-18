@@ -91,6 +91,7 @@ On first use, charmer copies compatible settings, provider choices, models,
 custom profiles and version 4 session records once. It keeps the saved port
 (usually 8317). Named choices become model choices in each profile.
 Unedited built-ins get new defaults; edited copies hide the originals.
+`quality`, no longer built in, stays as your own profile.
 To recover a built-in, copy your edits to another name, then remove your copy
 under the original name.
 

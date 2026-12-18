@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1016 529" width="1016" height="529" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1016 503" width="1016" height="503" role="img" aria-labelledby="title desc">
   <title id="title">charmer launch card</title>
   <desc id="desc">A customized balanced profile ready to launch in /home/you/code/my-app. Opus 5.5 leads, GPT-6.2 Sol implements and Gemini Neon reviews.</desc>
-  <rect x="1" y="1" width="1014" height="527" rx="18" fill="#101620" stroke="#374252" stroke-width="2"/>
+  <rect x="1" y="1" width="1014" height="501" rx="18" fill="#101620" stroke="#374252" stroke-width="2"/>
   <path d="M33 58H983" stroke="#344154" stroke-width="1.5"/>
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="16.5" xml:space="preserve">
     <text y="37"><tspan x="33" fill="#f1f5fb" font-weight="bold">charmer</tspan><tspan x="113" fill="#a2b3c9">3.0.0 ·</tspan><tspan x="193" fill="#98c6ff" font-weight="bold">balanced</tspan><tspan x="283" fill="#a2b3c9">· profile 1 of 7</tspan><tspan x="913" fill="#7ee6b1" font-weight="bold">✓ Ready</tspan></text>
@@ -17,7 +17,6 @@
     <text y="352"><tspan x="33" fill="#a2b3c9">No agent: implementer-light, reviewer-strong (the lead does this work)</tspan></text>
     <text y="396"><tspan x="33" fill="#98c6ff">Review</tspan><tspan x="113" fill="#cdd9e8">implementer, implementer-strong, lead</tspan><tspan x="493" fill="#98c6ff">→</tspan><tspan x="513" fill="#f1f5fb">reviewer</tspan></text>
     <text y="422"><tspan x="33" fill="#98c6ff">Folder</tspan><tspan x="113" fill="#cdd9e8">/home/you/code/my-app</tspan></text>
-    <text y="473"><tspan x="33" fill="#7ee6b1" font-weight="bold">✓ Ready</tspan></text>
-    <text y="499"><tspan x="33" fill="#98c6ff" font-weight="bold">Enter</tspan><tspan x="93" fill="#cdd9e8">launch ·</tspan><tspan x="183" fill="#98c6ff" font-weight="bold">Tab</tspan><tspan x="223" fill="#cdd9e8">next ·</tspan><tspan x="293" fill="#98c6ff" font-weight="bold">e</tspan><tspan x="313" fill="#cdd9e8">edit ·</tspan><tspan x="383" fill="#98c6ff" font-weight="bold">p</tspan><tspan x="403" fill="#cdd9e8">profiles ·</tspan><tspan x="513" fill="#98c6ff" font-weight="bold">s</tspan><tspan x="533" fill="#cdd9e8">sessions ·</tspan><tspan x="643" fill="#98c6ff" font-weight="bold">c</tspan><tspan x="663" fill="#cdd9e8">providers ·</tspan><tspan x="783" fill="#98c6ff" font-weight="bold">d</tspan><tspan x="803" fill="#cdd9e8">direct ·</tspan><tspan x="893" fill="#98c6ff" font-weight="bold">?</tspan><tspan x="913" fill="#cdd9e8">help</tspan></text>
+    <text y="473"><tspan x="33" fill="#98c6ff" font-weight="bold">Enter</tspan><tspan x="93" fill="#cdd9e8">launch ·</tspan><tspan x="183" fill="#98c6ff" font-weight="bold">Tab</tspan><tspan x="223" fill="#cdd9e8">next ·</tspan><tspan x="293" fill="#98c6ff" font-weight="bold">e</tspan><tspan x="313" fill="#cdd9e8">edit ·</tspan><tspan x="383" fill="#98c6ff" font-weight="bold">p</tspan><tspan x="403" fill="#cdd9e8">profiles ·</tspan><tspan x="513" fill="#98c6ff" font-weight="bold">s</tspan><tspan x="533" fill="#cdd9e8">sessions ·</tspan><tspan x="643" fill="#98c6ff" font-weight="bold">c</tspan><tspan x="663" fill="#cdd9e8">providers ·</tspan><tspan x="783" fill="#98c6ff" font-weight="bold">d</tspan><tspan x="803" fill="#cdd9e8">direct ·</tspan><tspan x="893" fill="#98c6ff" font-weight="bold">?</tspan><tspan x="913" fill="#cdd9e8">help</tspan></text>
   </g>
 </svg>
