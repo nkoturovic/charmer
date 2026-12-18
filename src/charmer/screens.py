@@ -183,7 +183,7 @@ def card(ui=None):
             keys["u"] = "update" if version else "go back to " + previous
         if count := len(discover.news()):
             notes.append(f"{count} new model{'s' if count != 1 else ''} · c to see {'them' if count != 1 else 'it'}")
-        if moved := discover._state().get("moved"):
+        if moved := discover.saved().get("moved"):
             notes.extend(f"{model} is now {new} (was {old})" for model, (old, new) in moved.items())
         state = STATES["blocked" if blocked else "attention" if notes else "ready"]
         footer = "✗ " + blocked if blocked else state
@@ -192,11 +192,7 @@ def card(ui=None):
         message = ""
         try:
             if moved:
-                path = util.state_dir() / "refresh.json"
-                with suppress(CharmerError), util.lock(path.with_suffix(".lock"), wait=0):
-                    saved = discover._state()
-                    if saved.pop("moved", None) == moved:
-                        util.write_json(path, saved)
+                discover.clear_moved(moved)
             if key in ("Tab", "Shift-Tab", "Left", "Right"):
                 name = _cycle(names, name, key)
             elif key == "Enter" and action == "launch":
@@ -362,9 +358,7 @@ def _editor(ui, name):
     cat = catalog.load()
     original = profiles.get(name, cat)
     doc = deepcopy(original)
-    options = {"explore": ["native", "replace", "off"], "plan": ["native", "off"],
-               "general_purpose": ["on", "off"], "workflows": ["native", "off"],
-               "compact_percent": [None, *range(60, 96)]}
+    options = {**profiles.OPTIONS, "compact_percent": (None, *range(60, 96))}
     labels = ["Explore", "Plan", "General-purpose agents", "Workflows", "Compact at"]
     slots = ["lead", *ROLES]
     index, message = 0, ""
@@ -604,8 +598,7 @@ def _connect(ui, provider):
     if provider.get("via") == "account":
         pool = creds._POOLS[provider["kind"]]
         if not creds.consent_current(pool):
-            account = "chatgpt" if pool == "codex" else pool
-            consent = util.read_json(scope.DATA / "texts.json")["consent"][account]
+            consent = creds.consent(pool)
             if not tui.confirm(consent["title"], consent["text"], "I agree"):
                 return ""
             creds.record_consent(pool)
@@ -769,7 +762,7 @@ def _providers(ui):
     index, message = 0, ""
     keys = {"Enter": "connect or view", "e": "edit", "x": "remove", "t": "test", "n": "new", "u": "refresh"}
     while True:
-        cat, state = catalog.load(), discover._state()
+        cat, state = catalog.load(), discover.saved()
         connected, news = creds.connected(cat), discover.news()
         rows, entries = [], []
         errors = {pid: _listing_error(code) for pid, code in state.get("errors", {}).items()

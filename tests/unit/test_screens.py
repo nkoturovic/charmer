@@ -73,7 +73,7 @@ class Screens(unittest.TestCase):
         self.assertEqual(last[-3], "model-7 is now new (was old)")
         self.assertEqual(first[-2], last[-2])
         self.assertEqual(last[-2], "! Attention")
-        self.assertNotIn("moved", discover._state())
+        self.assertNotIn("moved", discover.saved())
 
     def test_card_only_sends_disconnected_profiles_to_providers(self):
         with catalog.edit_config() as doc:
@@ -252,7 +252,7 @@ class Screens(unittest.TestCase):
             state["errors"] = {"kimi": "401"}
             return state
 
-        with patch.object(discover, "_state", return_value=state), patch.object(discover, "refresh", refresh):
+        with patch.object(discover, "saved", return_value=state), patch.object(discover, "refresh", refresh):
             self.play("cuqq")
         self.assertIn("Checking mistral, 2 of 4 · Ctrl-C cancels", self.win.writes)
         row = self.win.frames[-2]

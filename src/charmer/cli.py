@@ -299,7 +299,7 @@ def _profile(a):
             slot, sep, value = assignment.partition("=")
             if not sep or not slot or slot == "lead" and not value:
                 raise CharmerError("expected SLOT=MODEL", "charmer profile set --help")
-            if slot in ("explore", "plan", "general_purpose", "workflows", "compact_percent"):
+            if slot in (*profiles.OPTIONS, "compact_percent"):
                 doc[slot] = int(value) if slot == "compact_percent" else value
                 continue
             target = doc if slot == "lead" else doc.setdefault("agents", {})
@@ -368,18 +368,11 @@ def _refresh(cat):
 
 
 def _show_moved():
-    from contextlib import suppress
-    from charmer import discover, util
-    moved = discover._state().get("moved")
-    if not moved:
-        return
-    for model, (old, new) in moved.items():
-        print(clean(f"{model} is now {new} (was {old})"))
-    path = util.state_dir() / "refresh.json"
-    with suppress(CharmerError), util.lock(path.with_suffix(".lock"), wait=0):
-        saved = discover._state()
-        if saved.pop("moved", None) == moved:
-            util.write_json(path, saved)
+    from charmer import discover
+    if moved := discover.saved().get("moved"):
+        for model, (old, new) in moved.items():
+            print(clean(f"{model} is now {new} (was {old})"))
+        discover.clear_moved(moved)
 
 
 def _add(a, cat):
@@ -442,7 +435,7 @@ def _catalog(a):
             print("Signed out of", a.pool)
             return
         if not creds.consent_current(pool):
-            _note(creds.consent_text(pool)[1])
+            _note(creds.consent(pool)["text"])
             _confirm("Do you agree?")
             creds.record_consent(pool)
         _status(f"Signing in to {a.pool}")

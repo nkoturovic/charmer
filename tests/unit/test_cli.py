@@ -27,8 +27,10 @@ class CommandLine(unittest.TestCase):
         for name in "importer discover sessions lineup launch screens tui doctor update claude profiles gateway".split():
             setattr(self, name, self.enterContext(patch.object(charmer, name, create=True)))
         self.importer.needed.return_value = False
-        self.discover._state.side_effect = discover._state
+        self.discover.saved.side_effect = discover.saved
+        self.discover.clear_moved.side_effect = discover.clear_moved
         self.profiles.disconnected.side_effect = profiles.disconnected
+        self.profiles.OPTIONS = profiles.OPTIONS
         self.tui.run.side_effect = lambda screen, **options: screen()
         self.launch.Target = Target
         self.sessions.every.return_value = [RECORD]
@@ -459,14 +461,6 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.assertIn("astra is now new (was old)", output)
         self.assertEqual(util.read_json(path), {"current": state["current"]})
         self.assertNotIn("(was old)", self.invoke("models", "list"))
-
-    def test_models_list_does_not_clear_a_newer_move(self):
-        path = util.state_dir() / "refresh.json"
-        newer = {"moved": {"astra": ["two", "three"]}}
-        util.write_json(path, newer)
-        self.discover._state.side_effect = [{"moved": {"astra": ["one", "two"]}}, newer.copy()]
-        self.assertIn("astra is now two (was one)", self.invoke("models", "list"))
-        self.assertEqual(util.read_json(path), newer)
 
     def test_bad_add_values_point_to_the_command_not_the_config_file(self):
         self.invoke("providers", "add", "x", "--kind", "openai", "--url", "http://local.lan/v1",

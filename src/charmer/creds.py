@@ -96,15 +96,15 @@ def delete_key(name):
     _edit_key(name, None)
 
 
-def consent_text(pool):
+def consent(pool):
+    """The id, title and text a person confirms before signing in to this account."""
     texts = util.read_json(Path(__file__).with_name("data") / "texts.json")["consent"]
-    entry = texts["chatgpt" if pool == "codex" else pool]
-    return entry["id"], entry["text"]
+    return texts["chatgpt" if pool == "codex" else pool]
 
 
 def _consent(pool):
-    text_id, text = consent_text(pool)
-    return {"id": text_id, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+    entry = consent(pool)
+    return {"id": entry["id"], "sha256": hashlib.sha256(entry["text"].encode()).hexdigest()}
 
 
 def consent_current(pool):

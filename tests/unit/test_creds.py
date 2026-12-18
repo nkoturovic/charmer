@@ -106,7 +106,8 @@ class Credentials(unittest.TestCase):
 
     def test_consent_tracks_each_text_and_id(self):
         for pool, label in (("claude", "claude"), ("codex", "chatgpt")):
-            text_id, text = creds.consent_text(pool)
+            entry = creds.consent(pool)
+            text_id, text = entry["id"], entry["text"]
             self.assertEqual(text_id, f"{label}-account-personal-use/3")
             self.assertFalse(creds.consent_current(pool))
             creds.record_consent(pool)
@@ -114,8 +115,8 @@ class Credentials(unittest.TestCase):
             self.assertEqual(saved["sha256"], hashlib.sha256(text.encode()).hexdigest())
             self.assertRegex(saved["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
             self.assertTrue(creds.consent_current(pool))
-            for changed in ((text_id, text + "!"), (text_id + "1", text)):
-                with patch.object(creds, "consent_text", return_value=changed):
+            for changed in (dict(entry, text=text + "!"), dict(entry, id=text_id + "1")):
+                with patch.object(creds, "consent", return_value=changed):
                     self.assertFalse(creds.consent_current(pool))
 
     def test_only_regular_records_of_longest_matching_pool(self):

@@ -180,6 +180,14 @@ class DiscoverTest(unittest.TestCase):
         self.assertIsNone(discover.release_available())
         self.assertEqual(self.check.call_count, 2)
 
+    def test_a_shown_move_is_cleared_unless_a_refresh_replaced_it(self):
+        newer = {"moved": {"astra": ["two", "three"]}, "current": {"astra": "three"}}
+        util.write_json(self.cache, newer)
+        discover.clear_moved({"astra": ["one", "two"]})
+        self.assertEqual(discover.saved(), newer)
+        discover.clear_moved(newer["moved"])
+        self.assertEqual(discover.saved(), {"current": {"astra": "three"}})
+
     def test_derive_and_override(self):
         key, model = discover.derive("deepseek", Found("deepseek", "Sol"), self.cat)
         self.assertEqual((key, model["context"], model["default_effort"]), ("deepseek-sol", 1000000, "high"))

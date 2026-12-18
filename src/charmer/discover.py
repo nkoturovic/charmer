@@ -92,8 +92,18 @@ def listing(provider_id, cat, registry=None):
             and isinstance(row.get("id"), str) and re.fullmatch(r"[!-~]{1,128}", row["id"])]
 
 
-def _state():
+def saved():
+    """What the last refresh stored: errors, new models, moved lines, the newest release."""
     return util.read_json(util.state_dir() / "refresh.json", {})
+
+
+def clear_moved(shown):
+    """Forget the moved-lines notice once it was shown, unless a refresh replaced it meanwhile."""
+    path = util.state_dir() / "refresh.json"
+    with suppress(CharmerError), util.lock(path.with_suffix(".lock"), wait=0):
+        doc = saved()
+        if doc.pop("moved", None) == shown:
+            util.write_json(path, doc)
 
 
 def refresh_in_background():
@@ -104,7 +114,7 @@ def refresh_in_background():
 def refresh(force=False, *, schedule=False, progress=None):
     path = util.state_dir() / "refresh.json"
     with util.lock(path.with_suffix(".lock"), wait=0 if schedule else 10):
-        state = _state()
+        state = saved()
         today = util.now()[:10]
         if not force and (state.get("at", "")[:10] == today or not catalog.config()["settings"]["auto_refresh"]):
             return state
@@ -171,14 +181,14 @@ def refresh(force=False, *, schedule=False, progress=None):
 
 
 def release_available():
-    release = _state().get("release")
+    release = saved().get("release")
     if release and update._newer(release, __version__):
         return release
 
 
 def news():
     known = {(m["provider"], m["wire"]) for m in catalog.load().models.values()}
-    return [Found(**{k: v for k, v in row.items() if k != "found"}) for row in _state().get("new", [])
+    return [Found(**{k: v for k, v in row.items() if k != "found"}) for row in saved().get("new", [])
             if (row["provider"], row["id"]) not in known]
 
 
@@ -220,7 +230,7 @@ def add(provider_id, wire, **overrides):
             pinned = util.read_json(gateway.binary().parents[2] / "share/charmer/gateway-models.json", {})
             entry = next((m for m in pinned.get(section, []) if m["id"] == wire), None)
             if not entry:
-                entry = next((m for m in _state().get("registry", {}).get(section, []) if m["id"] == wire), None)
+                entry = next((m for m in saved().get("registry", {}).get(section, []) if m["id"] == wire), None)
                 if not entry:
                     raise CharmerError("model not in the account model list", "run charmer models refresh")
                 config["gateway_models"].setdefault(section.split("-")[0], []).append(entry)

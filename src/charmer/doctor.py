@@ -146,7 +146,7 @@ def run():
         else:
             add("providers", "block", "No provider connected.",
                 "charmer providers sign-in claude|chatgpt or charmer providers set-key <id>")
-        errors = util.read_json(util.state_dir() / "refresh.json", {}).get("errors", {})
+        errors = discover.saved().get("errors", {})
         for name, mode in connected.items():
             provider = cat.providers[name]
             if mode == "account" and not creds.consent_current(creds._POOLS[provider["kind"]]):

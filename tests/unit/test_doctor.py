@@ -23,7 +23,7 @@ class DoctorTest(unittest.TestCase):
         charmer.claude.verify.return_value = None
         charmer.launch.trust_needed.return_value = False
         charmer.profiles.default_name.return_value = "balanced"
-        charmer.discover.verified_catalog.return_value = None
+        charmer.discover.saved.return_value = {}
         charmer.discover.check_stored.return_value = None
         charmer.discover.release_available.return_value = None
         charmer.discover.news.return_value = []
@@ -144,7 +144,7 @@ class DoctorTest(unittest.TestCase):
     def test_sessions_provider_and_discovery(self):
         util.write_private(util.data_dir() / "auth/claude-example.json", self.secret)
         charmer.discover.check_stored.return_value = "Could not verify\nthe saved catalog.\033"
-        util.write_json(util.state_dir() / "refresh.json", {"errors": {"mistral": "401"}})
+        charmer.discover.saved.return_value = {"errors": {"mistral": "401"}}
         charmer.discover.release_available.return_value = "3.0.1"
         charmer.discover.news.return_value = [self.secret]
         charmer.sessions.every.return_value = [
@@ -178,7 +178,7 @@ class DoctorTest(unittest.TestCase):
         ):
             with self.subTest(provider=provider, mode=mode, code=code), \
                     patch.object(creds, "connected", return_value={provider: mode}):
-                util.write_json(util.state_dir() / "refresh.json", {"errors": {provider: code}})
+                charmer.discover.saved.return_value = {"errors": {provider: code}}
                 checks = self.check_rows([("listing", "attention", fix)])
                 name = catalog.load().providers[provider]["name"]
                 detail = "reached" if code == "unreachable" else f"read (HTTP {code})"

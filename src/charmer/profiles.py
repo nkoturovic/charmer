@@ -8,6 +8,8 @@ from charmer import catalog, util
 from charmer.util import CharmerError, clean
 
 ROLES = util.read_json(Path(__file__).with_name("data") / "roles.json")["roles"]
+OPTIONS = {"explore": ("native", "replace", "off"), "plan": ("native", "off"),
+           "general_purpose": ("on", "off"), "workflows": ("native", "off")}
 
 
 @dataclass
@@ -176,8 +178,7 @@ def evaluate(doc, cat, connected, profile=None):
     options = {"explore": "replace" if "cm-explorer" in agents else "native", "plan": "native",
                "general_purpose": "off" if agents else "on", "workflows": "native",
                "compact_percent": doc.get("compact_percent"), "no_subagents": doc.get("no_subagents", False)}
-    for field, choices in (("explore", ("native", "replace", "off")), ("plan", ("native", "off")),
-                           ("general_purpose", ("on", "off")), ("workflows", ("native", "off"))):
+    for field, choices in OPTIONS.items():
         if field in doc:
             if doc[field] not in choices:
                 raise CharmerError(f"invalid {field} choice", f"choose one of {', '.join(choices)}")
