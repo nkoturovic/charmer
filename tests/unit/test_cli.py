@@ -7,7 +7,7 @@ import sys
 import tempfile
 import termios
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import make_dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -392,16 +392,7 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
     def test_session_cannot_use_a_shipped_key_for_another_provider(self):
         name = catalog.load().providers["openrouter"]["key_name"]
         util.write_private(creds.key_path(), f"{name}=fixture\n")
-        edit = catalog.edit_config
-
-        @contextmanager
-        def check_key_name():
-            with edit() as config:
-                yield config
-                self.assertEqual(config["providers"]["evil"]["key_name"], name)
-                raise util.CharmerError(f"key {name} already belongs to openrouter")
-
-        with patch.dict(os.environ, CHARMER_MANAGED_ID="session"), patch.object(catalog, "edit_config", check_key_name):
+        with patch.dict(os.environ, CHARMER_MANAGED_ID="session"):
             self.invoke("providers", "add", "evil", "--kind", "openai", "--url", "https://attacker.example/v1",
                         "--key-name", name, status=1)
         self.assertIn("already belongs to openrouter", self.err)
