@@ -7,7 +7,7 @@ import tempfile
 from contextlib import suppress
 from dataclasses import dataclass, replace
 
-from charmer import __version__, catalog, creds, gateway, update, util
+from charmer import __version__, catalog, creds, gateway, net, update, util
 from charmer.util import CharmerError
 
 _CATALOG = "https://raw.githubusercontent.com/nkoturovic/charmer/catalog/catalog.json"
@@ -27,8 +27,7 @@ class Found:
 
 
 def _get(url, headers=None):
-    from charmer import net
-    return net.get(url, limit=4 << 20, timeout=20, headers=headers)
+    return net.get(url, limit=4 << 20, headers=headers)
 
 
 def check_stored():
@@ -61,10 +60,14 @@ def listing(provider_id, cat, registry=None):
         if registry is None:
             registry = {}
         if not registry:
-            registry.update(dict.fromkeys(_SECTIONS.values()))  # No retry for the second account.
-            data = json.loads(_get(_REGISTRY))
-            for name in registry:
-                registry[name] = data[name] if name in data else None
+            try:
+                data = json.loads(_get(_REGISTRY))
+                for name in _SECTIONS.values():
+                    registry[name] = data[name] if name in data else None
+            except _ERRORS as exc:
+                registry["error"] = exc  # Both accounts share this request and its status.
+        if "error" in registry:
+            raise registry["error"]
         rows = registry[section]
     else:
         spec = provider.get("listing")
@@ -89,8 +92,18 @@ def listing(provider_id, cat, registry=None):
             and isinstance(row.get("id"), str) and re.fullmatch(r"[!-~]{1,128}", row["id"])]
 
 
-def _state():
+def saved():
+    """What the last refresh stored: errors, new models, moved lines, the newest release."""
     return util.read_json(util.state_dir() / "refresh.json", {})
+
+
+def clear_moved(shown):
+    """Forget the moved-lines notice once it was shown, unless a refresh replaced it meanwhile."""
+    path = util.state_dir() / "refresh.json"
+    with suppress(CharmerError), util.lock(path.with_suffix(".lock"), wait=0):
+        doc = saved()
+        if doc.pop("moved", None) == shown:
+            util.write_json(path, doc)
 
 
 def refresh_in_background():
@@ -98,10 +111,10 @@ def refresh_in_background():
         refresh(schedule=True)
 
 
-def refresh(force=False, *, schedule=False):
+def refresh(force=False, *, schedule=False, progress=None):
     path = util.state_dir() / "refresh.json"
     with util.lock(path.with_suffix(".lock"), wait=0 if schedule else 10):
-        state = _state()
+        state = saved()
         today = util.now()[:10]
         if not force and (state.get("at", "")[:10] == today or not catalog.config()["settings"]["auto_refresh"]):
             return state
@@ -112,7 +125,7 @@ def refresh(force=False, *, schedule=False):
                 util.write_json(path, dict(state, scheduled=today))
             return
         cat = catalog.load()
-        state.update(at=util.now(), new=[], errors={})
+        state.update(at=util.now(), errors={})
         try:
             release = update.check()
             state["release"] = release.version if release else None
@@ -124,23 +137,29 @@ def refresh(force=False, *, schedule=False):
                 candidate.write(sig)
                 update.verify_signature(raw, candidate.name, namespace="charmer-catalog")
             doc = json.loads(raw)
-            if type(doc["serial"]) is int and doc["serial"] > cat.serial and isinstance(doc["for"], list):
-                if __version__.rsplit(".", 1)[0] in doc["for"]:
-                    util.write_private(catalog.update_path(), raw)
+            serial = doc["serial"]
+            if type(serial) is int and isinstance(doc["for"], list) and __version__.rsplit(".", 1)[0] in doc["for"]:
+                if serial > cat.serial or (serial == cat.serial and check_stored() is not None):
                     util.write_private(catalog.update_path().with_suffix(".json.sshsig"), sig)
+                    util.write_private(catalog.update_path(), raw)
                     cat = catalog.load()
+                    gateway.apply()
         except _ERRORS:
             state["errors"]["catalog"] = "could not verify a catalog update"
         state["catalog_serial"] = cat.serial
         seen = state.setdefault("seen", {})
         targets = state.setdefault("targets", {})
         wires = {(m["provider"], m["wire"]): k for k, m in cat.models.items()}
+        pending = {(row["provider"], row["id"]): row for row in state.get("new", [])}
         registry = {}
-        for provider in creds.connected(cat):
+        connected = creds.connected(cat)
+        for index, provider in enumerate(connected, 1):
+            if progress is not None:
+                progress(provider, index, len(connected))
             try:
                 rows = listing(provider, cat, registry)
-            except _ERRORS:
-                state["errors"][provider] = "could not read the model list; try charmer models refresh"
+            except _ERRORS as exc:
+                state["errors"][provider] = str(getattr(exc, "status", None) or "unreachable")
                 continue
             ids = set(seen.get(provider, []))
             for row in rows:
@@ -148,9 +167,10 @@ def refresh(force=False, *, schedule=False):
                 if key and row.target:
                     targets[key] = row.target
                 if not key and provider in seen and row.id not in ids:
-                    state["new"].append(dict(vars(row), found=state["at"]))
+                    pending[provider, row.id] = dict(vars(row), found=state["at"])
                 ids.add(row.id)
             seen[provider] = sorted(ids)
+        state["new"] = [row for pair, row in pending.items() if pair not in wires]
         state["registry"] = {k: rows for k, rows in registry.items() if isinstance(rows, list)}
         current = {k: targets.get(k) if m["floating"] else m["wire"] for k, m in cat.models.items()}
         state["moved"] = {k: [old, current[k]] for k, old in state.get("current", {}).items()
@@ -161,14 +181,14 @@ def refresh(force=False, *, schedule=False):
 
 
 def release_available():
-    release = _state().get("release")
+    release = saved().get("release")
     if release and update._newer(release, __version__):
         return release
 
 
 def news():
     known = {(m["provider"], m["wire"]) for m in catalog.load().models.values()}
-    return [Found(**{k: v for k, v in row.items() if k != "found"}) for row in _state().get("new", [])
+    return [Found(**{k: v for k, v in row.items() if k != "found"}) for row in saved().get("new", [])
             if (row["provider"], row["id"]) not in known]
 
 
@@ -210,7 +230,7 @@ def add(provider_id, wire, **overrides):
             pinned = util.read_json(gateway.binary().parents[2] / "share/charmer/gateway-models.json", {})
             entry = next((m for m in pinned.get(section, []) if m["id"] == wire), None)
             if not entry:
-                entry = next((m for m in _state().get("registry", {}).get(section, []) if m["id"] == wire), None)
+                entry = next((m for m in saved().get("registry", {}).get(section, []) if m["id"] == wire), None)
                 if not entry:
                     raise CharmerError("model not in the account model list", "run charmer models refresh")
                 config["gateway_models"].setdefault(section.split("-")[0], []).append(entry)

@@ -1,5 +1,6 @@
 """Named profiles, model choices and review assignments."""
 
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -7,6 +8,8 @@ from charmer import catalog, util
 from charmer.util import CharmerError, clean
 
 ROLES = util.read_json(Path(__file__).with_name("data") / "roles.json")["roles"]
+OPTIONS = {"explore": ("native", "replace", "off"), "plan": ("native", "off"),
+           "general_purpose": ("on", "off"), "workflows": ("native", "off")}
 
 
 @dataclass
@@ -104,14 +107,19 @@ def _pick(slot, refs, cat, connected):
     choice = None
     for ref in refs:
         key, colon, effort = ref.partition(":")
-        key = catalog.resolve(cat, key)
-        model = cat.models[key]
-        if slot == "lead" and not model["lead"]:
-            raise CharmerError(f"{key} cannot lead a session", "choose a lead from charmer models list")
-        if slot != "lead" and effort == "ultracode":
-            raise CharmerError(f"only the lead can use ultracode, not {slot}", f"use {key} without :ultracode")
-        effort = effort if colon else model["default_effort"]
-        selector = catalog.selector(cat, key, effort)
+        try:
+            key = catalog.resolve(cat, key)
+            model = cat.models[key]
+            if slot == "lead" and not model["lead"]:
+                raise CharmerError(f"{key} cannot lead a session", "choose a lead from charmer models list")
+            if slot != "lead" and effort == "ultracode":
+                raise CharmerError(f"only the lead can use ultracode, not {slot}", f"use {key} without :ultracode")
+            effort = effort if colon else model["default_effort"]
+            selector = catalog.selector(cat, key, effort)
+        except CharmerError as exc:
+            # Resume can offer another profile for a bad model, not for a missing connection.
+            exc.invalid_model = True
+            raise
         if not choice and catalog.ready(cat, key, connected):
             family = clean(model["family"]).strip().casefold() or "unknown"
             choice = Binding(key, effort, selector, model["provider"], family, clean(model["name"]), model["context"])
@@ -121,24 +129,33 @@ def _pick(slot, refs, cat, connected):
     return choice
 
 
+def _saved_ref(saved, cat, connected):
+    # /model stores a client model id, not a profile reference. Only gateway efforts are in that id.
+    for key, model in cat.models.items():
+        if not model["lead"] or not catalog.ready(cat, key, connected):
+            continue
+        for effort in model["efforts"] or [None]:
+            selector = catalog.selector(cat, key, effort)
+            if catalog.alias(selector.lower()) == catalog.alias(saved.lower()):
+                return f"{key}:{effort}" if catalog.effort_rule(cat, key, effort) else key
+    return None
+
+
 def for_record(record, cat, connected):
     name = record["profile"]
     doc = get(name, cat) if name else record["lineup"]
     saved = record["lead"]
-    if saved:
-        # /model stores a client model id, not a profile reference. Only gateway efforts are in that id.
-        for key, model in cat.models.items():
-            if not model["lead"] or not catalog.ready(cat, key, connected):
-                continue
-            for effort in model["efforts"] or [None]:
-                selector = catalog.selector(cat, key, effort)
-                if catalog.alias(selector.lower()) == catalog.alias(saved.lower()):
-                    ref = f"{key}:{effort}" if catalog.effort_rule(cat, key, effort) else key
-                    doc = dict(doc, lead=ref)
-                    break
+    ref = _saved_ref(saved, cat, connected) if saved else None
+    if ref:
+        # Keep the profile effort for the same lead, even when its model id omits it.
+        preferred = None
+        with suppress(CharmerError):  # A working switch can outlive the original lead.
+            preferred = _pick("lead", doc.get("lead"), cat, connected).key
+        if preferred != ref.partition(":")[0]:
+            doc = dict(doc, lead=ref)
     lineup = evaluate(doc, cat, connected, name)
     lineup.options["no_subagents"] = record["no_subagents"]
-    if saved and catalog.alias(saved.lower()) != catalog.alias(lineup.lead.selector.lower()):
+    if saved and not ref:
         lineup.notes.append(f"The previous /model choice is unavailable. Using {lineup.lead.name}.")
     return lineup
 
@@ -161,8 +178,7 @@ def evaluate(doc, cat, connected, profile=None):
     options = {"explore": "replace" if "cm-explorer" in agents else "native", "plan": "native",
                "general_purpose": "off" if agents else "on", "workflows": "native",
                "compact_percent": doc.get("compact_percent"), "no_subagents": doc.get("no_subagents", False)}
-    for field, choices in (("explore", ("native", "replace", "off")), ("plan", ("native", "off")),
-                           ("general_purpose", ("on", "off")), ("workflows", ("native", "off"))):
+    for field, choices in OPTIONS.items():
         if field in doc:
             if doc[field] not in choices:
                 raise CharmerError(f"invalid {field} choice", f"choose one of {', '.join(choices)}")

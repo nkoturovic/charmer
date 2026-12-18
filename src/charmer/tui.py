@@ -1,6 +1,7 @@
 """The terminal session, screens' shared frame and questions in either interface."""
 
 import codecs
+import errno
 import locale
 import os
 import sys
@@ -45,7 +46,9 @@ def run(fn, *, line=False, no_color=False):
         curses.def_prog_mode()
         return fn(_ui)
 
-    if curses and os.getenv("TERM") not in (None, "", "dumb"):
+    term = os.getenv("TERM")
+    unknown_term = curses is not None and not term
+    if curses and term and term != "dumb":
         try:
             with ExitStack() as restore:
                 curses.setupterm()
@@ -55,12 +58,16 @@ def run(fn, *, line=False, no_color=False):
                         raise curses.error  # Seven-bit terminals corrupt multibyte input.
                     restore.callback(termios.tcsetattr, fd, termios.TCSANOW, attrs)
                 return curses.wrapper(start)
-        except (curses.error, termios.error, OSError):
+        except (curses.error, termios.error, OSError) as exc:
+            if isinstance(exc, OSError) and exc.errno not in (errno.EIO, errno.ENXIO, errno.EBADF) and os.isatty(0):
+                raise
             if started:  # Replaying a screen in line mode could repeat a write.
                 raise util.CharmerError("the terminal stopped responding", "try charmer --line") from None
+            unknown_term = isinstance(exc, curses.error) and "could not find terminal" in str(exc)
         finally:
             _ui = None
-    print("Using line mode. For the full screen, try TERM=xterm-256color.", file=sys.stderr)
+    hint = " For the full screen, try TERM=xterm-256color." if unknown_term else ""
+    print("Using line mode." + hint, file=sys.stderr)
     return fn(None)
 
 
@@ -163,7 +170,11 @@ class Frame:
         put(win, rows - 2, 0, self.message)
         if mark in self.colors:
             put(win, rows - 2, 0, mark, self.colors[mark])
-        self.body.draw(win, 2, 0, width, rows - 4)
+        height = rows - 4
+        if self.footer:
+            height -= 1
+            put(win, rows - 3, 0, self.footer)
+        self.body.draw(win, 2, 0, width, height)
         x = 0
         for key, label in self.keys.items():
             size = util.cells(_text(f"{key} {label} · "))
@@ -198,20 +209,23 @@ class Frame:
             if key == "Esc" or ready and key != "Resize":
                 return key
 
-    def show(self, title, body, keys, state="", message=""):
+    def show(self, title, body, keys, state="", message="", *, footer=""):
         """Handle navigation and help, then return the next screen action."""
         self.title, self.body, self.state = title, body, state
         self.keys = {**keys, "Esc": keys.get("Esc", "back"), **body.keys}
-        self.message = message
+        self.message = message or footer
+        self.footer = footer if message else ""
         if "\n" in message or util.cells(_text(message)) >= self.win.getmaxyx()[1]:
-            self.message = ""
+            self.message, self.footer = footer, ""
             Dialog(title, message).run(self)
         while True:
             key = self.read()
+            if body.handle(key):
+                continue
             if key == "?":
                 help_text = "\n".join(f"{name:14} {label}" for name, label in self.keys.items())
                 Dialog(f"{title} · Help", help_text).run(self)
-            elif not body.handle(key):
+            else:
                 key = {"q": "Esc", " ": "Space"}.get(key, key)
                 if key in self.keys:
                     return key
@@ -242,9 +256,12 @@ class TextView:
 
     def draw(self, win, y, x, width, height):
         lines = self.lines(width)
-        self.page = height
         self.last = max(0, len(lines) - height)
         self.top = min(self.top, self.last)
+        self.page = height - bool(self.last)
+        if self.top < self.last:
+            height -= 1
+            put(win, y + height, x, "↓ more · ↑↓ scroll", curses.A_DIM)
         for i, line in enumerate(lines[self.top:self.top + height]):
             put(win, y + i, x, line)
 
@@ -376,8 +393,6 @@ class Dialog:
         bottom = y + height
         put(win, bottom, x - 2, "└" + "─" * (width + 2) + "┘")
         self.body.draw(win, y, x, width, height - 1 - bool(self.field))
-        if self.body.last:
-            put(win, bottom - 1, x, "↑↓ scroll", curses.A_DIM)
         if self.field:
             self.field.draw(win, bottom - 2, x, width, self.focus == -1)
         hint = "Enter or Esc close"
@@ -416,10 +431,11 @@ class Dialog:
 class Form:
     keys = {"Ctrl-S": "save", "Tab": "next", "Shift-Tab": "previous", "Space": "toggle"}
 
-    def __init__(self, fields, *, masked=(), choices=None, validate=None):
+    hints = {}
+
+    def __init__(self, fields, *, masked=(), choices=None):
         self.fields = {name: TextInput(value, name in masked) for name, value in fields.items()}
         self.choices = choices or {}
-        self.validate = validate
         self.errors = {}
         self.index = 0
 
@@ -434,16 +450,13 @@ class Form:
             field.draw(win, y, x + indent, width - indent, i == self.index)
             if name in self.errors:
                 put(win, y + 1, x + indent, "! " + self.errors[name])
+            elif name in self.hints:
+                put(win, y + 1, x + indent, self.hints[name], curses.A_DIM)
             y += 2
 
     def handle(self, key):
         names = list(self.fields)
         name = names[self.index]
-        if key == "Ctrl-S":
-            self.errors = self.validate(self.values) if self.validate else {}
-            if self.errors:
-                self.index = names.index(next(iter(self.errors)))
-            return bool(self.errors)
         if key in ("Tab", "Down", "Enter", "Up", "Shift-Tab"):
             step = -1 if key in ("Up", "Shift-Tab") else 1
             self.index = (self.index + step) % len(names)
@@ -469,11 +482,14 @@ def confirm(title, body, action, safe_default=True):
     return answer.strip().lower() in ("y", "yes") or (answer == "\n" and not safe_default)
 
 
-def choose(title, rows):
+def choose(title, rows, empty="Nothing to choose from."):
     if _ui:
-        items = List(rows)
+        items = List(rows, empty=empty + " Esc goes back.")
         if _ui.show(title, items, {"Enter": "choose"}) == "Enter":
             return items.selected
+        return None
+    if not rows:
+        print(_text(empty), file=sys.stderr)
         return None
     print(_text(title), file=sys.stderr)
     for i, row in enumerate(rows, 1):

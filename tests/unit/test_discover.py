@@ -41,6 +41,8 @@ class DiscoverTest(unittest.TestCase):
         if url not in self.responses:
             raise util.CharmerError("offline")
         data = self.responses[url]
+        if isinstance(data, Exception):
+            raise data
         return data if isinstance(data, bytes) else json.dumps(data).encode()
 
     def connect(self, provider, fixture):
@@ -65,7 +67,7 @@ class DiscoverTest(unittest.TestCase):
             with self.subTest(provider=provider):
                 url = self.connect(provider, fixture)
                 self.assertEqual(discover.listing(provider, self.cat)[0], expected)
-                self.get.assert_called_with(url, limit=4 << 20, timeout=20, headers=headers)
+                self.get.assert_called_with(url, limit=4 << 20, headers=headers)
         self.get.reset_mock()
         self.assertEqual(discover.listing("qwen", self.cat), [])
         self.get.assert_not_called()
@@ -81,7 +83,20 @@ class DiscoverTest(unittest.TestCase):
                          [Found("box", "Long:Model", "A B", 75000, ["low"]), Found("box", "small", "small", None, ["max"])])
         self.assertFalse(self.get.call_args.kwargs["headers"])
 
-    def test_new_once_including_reappearing_ids_and_existing_wires(self):
+    def test_progress_precedes_each_listing(self):
+        self.connect("mistral", "mistral")
+        self.connect("kimi", "anthropic")
+        events = []
+
+        def listing(provider, cat, registry):
+            events.append(provider)
+            return []
+
+        with patch.object(discover, "listing", side_effect=listing):
+            discover.refresh(progress=lambda *args: events.append(args))
+        self.assertEqual(events, [("kimi", 1, 2), "kimi", ("mistral", 2, 2), "mistral"])
+
+    def test_new_persists_without_duplicates_or_existing_wires(self):
         url = self.connect("mistral", "mistral")
         self.assertEqual(discover.refresh()["new"], [])
         self.responses[url] = [{"id": "mistral-5-flash"}, {"id": "fresh", "name": "Fresh", "context_length": 90000,
@@ -91,8 +106,33 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(state["new"][0]["found"], state["at"])
         self.assertEqual(discover.news(), [Found("mistral", "fresh", "Fresh", 90000, ["low", "medium", "max"])])
         self.responses[url].append({"id": "mistral-5-0-flash"})
-        self.assertEqual(discover.refresh(force=True)["new"], [])
+        self.assertEqual(discover.refresh(force=True)["new"], state["new"])
+        self.responses[url] = []
+        self.assertEqual(discover.refresh(force=True)["new"], state["new"])
         self.apply.assert_not_called()
+
+    def test_new_is_removed_only_for_matching_provider_and_wire(self):
+        urls = [self.connect("mistral", "mistral"), self.connect("meta", "openai")]
+        discover.refresh()
+        for url in urls:
+            self.responses[url] = [{"id": "fresh"}]
+        state = discover.refresh(force=True)
+        self.assertEqual(len(state["new"]), 2)
+        discover.add("mistral", "fresh")
+        self.responses.clear()
+        remaining = discover.refresh(force=True)["new"]
+        self.assertEqual(remaining, [row for row in state["new"] if row["provider"] == "meta"])
+
+    def test_refresh_stores_http_codes_not_error_text(self):
+        for provider, fixture, status in (("mistral", "mistral", 401), ("kimi", "anthropic", 403),
+                                          ("meta", "openai", 404), ("deepseek", "deepseek", None)):
+            error = util.CharmerError("do not save this")
+            error.status = status
+            self.responses[self.connect(provider, fixture)] = error
+        discover.refresh()
+        self.assertEqual(util.read_json(self.cache)["errors"], {
+            "mistral": "401", "kimi": "403", "meta": "404", "deepseek": "unreachable",
+            "catalog": "could not verify a catalog update"})
 
     def test_error_does_not_seed_or_echo_the_key(self):
         url = self.connect("mistral", "mistral")
@@ -140,6 +180,14 @@ class DiscoverTest(unittest.TestCase):
         self.assertIsNone(discover.release_available())
         self.assertEqual(self.check.call_count, 2)
 
+    def test_a_shown_move_is_cleared_unless_a_refresh_replaced_it(self):
+        newer = {"moved": {"astra": ["two", "three"]}, "current": {"astra": "three"}}
+        util.write_json(self.cache, newer)
+        discover.clear_moved({"astra": ["one", "two"]})
+        self.assertEqual(discover.saved(), newer)
+        discover.clear_moved(newer["moved"])
+        self.assertEqual(discover.saved(), {"current": {"astra": "three"}})
+
     def test_derive_and_override(self):
         key, model = discover.derive("deepseek", Found("deepseek", "Sol"), self.cat)
         self.assertEqual((key, model["context"], model["default_effort"]), ("deepseek-sol", 1000000, "high"))
@@ -175,8 +223,12 @@ class DiscoverTest(unittest.TestCase):
     def test_registry_failure_is_not_retried_for_the_other_account(self):
         self.enterContext(patch.object(creds, "accounts", return_value=["account"]))
         self.connect("deepseek", "deepseek")
+        error = util.CharmerError("the server returned HTTP 403")
+        error.status = 403
+        self.responses[REGISTRY] = error
         state = discover.refresh()
-        self.assertTrue({"anthropic", "openai"} <= state["errors"].keys())
+        self.assertEqual(state["errors"]["anthropic"], "403")
+        self.assertEqual(state["errors"]["openai"], "403")
         self.assertEqual(set(state["seen"]), {"deepseek"})
         self.assertEqual(sum(call.args[0] == REGISTRY for call in self.get.call_args_list), 1)
         with self.assertRaises(util.CharmerError):
@@ -217,7 +269,12 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(publish(1, ["3.0"]), 1)
         self.assertFalse(catalog.update_path().exists())
         self.assertIsNone(discover.check_stored())
-        self.assertEqual(publish(3, ["3.0"]), 3)
+        self.apply.assert_not_called()
+        path = catalog.update_path()
+        with patch.object(util, "write_private", wraps=util.write_private) as write:
+            self.assertEqual(publish(3, ["3.0"]), 3)
+        self.assertEqual([c.args[0] for c in write.call_args_list[:2]], [path.with_suffix(".json.sshsig"), path])
+        self.apply.assert_called_once_with()
         self.assertEqual(util.read_json(self.cache)["moved"], {"sol": ["gpt-6.2-sol", "gpt-next"]})
         self.assertEqual(catalog.load().codex["version"], "3")
         for args in ((4, ["3.0"], bad), (4, ["3.0"], good, "charmer-release"), (2, ["3.0"]),
@@ -228,5 +285,12 @@ class DiscoverTest(unittest.TestCase):
             self.assertEqual(catalog.load().serial, 3)
             run.assert_not_called()
             self.assertIn("signature", discover.check_stored())
-        util.write_json(catalog.update_path(), {"serial": 5, "for": ["3.0"]})
+        self.assertEqual(publish(3, ["3.0"]), 3)
+        self.apply.assert_called_once_with()
+        util.write_json(path, {"serial": 3, "for": ["3.0"]})
         self.assertIn("signature", discover.check_stored())
+        self.apply.reset_mock()
+        self.assertEqual(publish(3, ["3.0"]), 3)
+        self.assertIsNone(discover.check_stored())
+        self.assertEqual(path.read_bytes(), self.responses[CATALOG])
+        self.apply.assert_called_once_with()

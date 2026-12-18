@@ -22,7 +22,7 @@ class Credentials(unittest.TestCase):
         catalog.config.return_value = self.config
         catalog.edit_config.return_value = nullcontext(self.config)
         self.gateway = self.enterContext(patch.object(charmer, "gateway", Mock(), create=True))
-        self.gateway.workdir.return_value = util.state_dir() / "gateway"
+        self.gateway.workdir.return_value = util.private_dir(util.state_dir() / "gateway")
         self.auth = util.private_dir(util.data_dir() / "auth")
         self.record = self.auth / "codex-one.json"
 
@@ -106,7 +106,8 @@ class Credentials(unittest.TestCase):
 
     def test_consent_tracks_each_text_and_id(self):
         for pool, label in (("claude", "claude"), ("codex", "chatgpt")):
-            text_id, text = creds.consent_text(pool)
+            entry = creds.consent(pool)
+            text_id, text = entry["id"], entry["text"]
             self.assertEqual(text_id, f"{label}-account-personal-use/3")
             self.assertFalse(creds.consent_current(pool))
             creds.record_consent(pool)
@@ -114,8 +115,8 @@ class Credentials(unittest.TestCase):
             self.assertEqual(saved["sha256"], hashlib.sha256(text.encode()).hexdigest())
             self.assertRegex(saved["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
             self.assertTrue(creds.consent_current(pool))
-            for changed in ((text_id, text + "!"), (text_id + "1", text)):
-                with patch.object(creds, "consent_text", return_value=changed):
+            for changed in (dict(entry, text=text + "!"), dict(entry, id=text_id + "1")):
+                with patch.object(creds, "consent", return_value=changed):
                     self.assertFalse(creds.consent_current(pool))
 
     def test_only_regular_records_of_longest_matching_pool(self):
@@ -136,12 +137,11 @@ class Credentials(unittest.TestCase):
         creds.record_consent("codex")
         with patch.dict(os.environ, CLAUDECODE="1"), self.assertRaises(CharmerError):
             creds.sign_in("codex")
-        self.gateway.workdir.return_value = util.state_dir() / "gateway\x1b"
-        (util.private_dir(self.gateway.workdir()) / ".env").touch()
-        with self.assertRaisesRegex(CharmerError, r"\.env") as error:
-            creds.sign_in("codex")
-        self.assertNotIn("\x1b", error.exception.fix)
         self.gateway.login_argv.assert_not_called()
+        self.gateway.login_argv.side_effect = CharmerError("the gateway would load a .env file")
+        with self.assertRaisesRegex(CharmerError, r"\.env"):
+            creds.sign_in("codex")
+        self.gateway.login_argv.assert_called_once_with("codex", False)
         self.gateway.apply.assert_not_called()
 
     def login(self, action, code=0):

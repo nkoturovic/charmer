@@ -46,7 +46,9 @@ def as_text(checks):
         if c.fix:
             lines.append(f"    fix: {c.fix}")
     counts = Counter(c.level for c in checks)
-    summary = f"{counts['ok']} checks passed, {counts['attention']} need attention"
+    passed, attention = counts["ok"], counts["attention"]
+    summary = f"{passed} {'check' if passed == 1 else 'checks'} passed"
+    summary += f", {attention} {'needs' if attention == 1 else 'need'} attention"
     if counts["block"]:
         summary += f", {counts['block']} blocked"
     return "\n".join([*lines, summary + "."])
@@ -117,12 +119,9 @@ def run():
         if not os.access(path, os.X_OK):
             add(name, "block", f"Cannot run {path}.", "reinstall charmer")
     try:
-        valid = claude.verify(full=True) is not False
-    except (OSError, CharmerError):
-        valid = False
-    if valid:
+        claude.verify(full=True)
         add("claude", "ok", "Claude Code copy verified.")
-    else:
+    except (OSError, CharmerError):
         add("claude", "block", "Claude Code is missing or did not verify.", "charmer claude")
     try:
         area = "Files"
@@ -145,25 +144,34 @@ def run():
             names = ", ".join(f"{p} ({mode})" for p, mode in connected.items())
             add("providers", "ok", f"{len(connected)} connected: {names}")
         else:
-            add("providers", "block", "No provider connected.", "connect one in Providers and models")
-        errors = util.read_json(util.state_dir() / "refresh.json", {}).get("errors", {})
+            add("providers", "block", "No provider connected.",
+                "charmer providers sign-in claude|chatgpt or charmer providers set-key <id>")
+        errors = discover.saved().get("errors", {})
         for name, mode in connected.items():
-            if mode == "account" and not creds.consent_current(creds._POOLS[cat.providers[name]["kind"]]):
+            provider = cat.providers[name]
+            if mode == "account" and not creds.consent_current(creds._POOLS[provider["kind"]]):
                 add("consent", "info", f"{name} will ask for confirmation at the next sign-in.")
             if name in errors:
-                auth = errors[name] == "401" and mode == "key"
-                add("listing", "attention", f"{name}: model list unavailable" + (" (401)" if auth else ""),
-                    f"charmer providers set-key {name}" if auth else "charmer models refresh")
-        if not any(m["lead"] and m["provider"] in connected for m in cat.models.values()):
-            add("lead", "block", "No connected lead model.", "connect a lead model in Providers and models")
-        area = "Profiles"
-        try:
-            name = catalog.config()["settings"]["default_profile"] or profiles.default_name(cat, connected)
-            valid = name and profiles.evaluate(profiles.get(name), cat, connected)
-        except CharmerError:
-            valid = False
-        if not valid:
-            add("profile", "block", "No usable default profile.", "charmer profile default NAME")
+                code = errors[name]
+                detail = f"read (HTTP {code})" if code.isdigit() else "reached"
+                fix = "charmer models refresh"
+                if code in ("401", "403"):
+                    if mode == "key":
+                        fix = f"charmer providers set-key {name}"
+                    elif mode == "account":
+                        fix = "charmer providers sign-in " + provider["kind"].removesuffix("-account")
+                add("listing", "attention", f"{provider['name']}: could not be {detail}", fix)
+        if connected:
+            if not any(m["lead"] and m["provider"] in connected for m in cat.models.values()):
+                add("lead", "block", "No connected lead model.", "connect a lead model in Providers and models")
+            area = "Profiles"
+            try:
+                name = catalog.config()["settings"]["default_profile"] or profiles.default_name(cat, connected)
+                valid = name and profiles.evaluate(profiles.get(name), cat, connected)
+            except CharmerError:
+                valid = False
+            if not valid:
+                add("profile", "block", "No usable default profile.", "charmer profile default NAME")
         area = "Sessions"
         known = {catalog.alias(s) for s in catalog.all_selectors(cat, cat.models)}
         keys = cat.models.keys() | cat.aliases.keys()
@@ -175,10 +183,12 @@ def run():
             if rec["lead"]:
                 found = catalog.alias(rec["lead"]) in known
             if not found:
-                add("session", "attention", "A session lost its lead model.", "charmer -r SESSION --profile NAME")
+                add("session", "attention", f"Session {rec['title'] or rec['id'][:8]} lost its lead model.",
+                    f"charmer -r {rec['id']} --profile NAME")
         area = "Claude Code"
         if launch.trust_needed():
-            add("trust", "info", "Claude Code will ask you to trust the session folder.", "start charmer in a terminal")
+            add("trust", "info", "Claude Code will ask you to trust the session folder.",
+                "at launch, choose 'Yes, I trust this folder', then type /exit")
         keys = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"}
         keys.update(p.get("key_name") for p in cat.providers.values())
         user = util.read_json(util.home() / ".claude/settings.json", {})
@@ -202,7 +212,8 @@ def run():
             add("proxy", "attention", "A proxy may receive local requests.", "add 127.0.0.1,localhost,::1 to NO_PROXY")
         area = "Updates"
         if problem := discover.check_stored():
-            add("catalog", "attention", problem, "charmer models refresh")
+            add("catalog", "attention", problem,
+                "charmer models refresh; if this stays, remove ~/.local/state/charmer/catalog.json")
         if version := discover.release_available():
             add("release", "info", f"charmer {version} is available.", "charmer update")
         if news := discover.news():

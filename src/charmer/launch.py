@@ -4,7 +4,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -107,7 +106,7 @@ def prepare(target, passthrough):
     try:
         lineup = profiles.for_record(record, cat, connected)
     except CharmerError as exc:
-        if target.action != "new" and not target.profile:
+        if target.action != "new" and not target.profile and getattr(exc, "invalid_model", False):
             fork = " --fork" if target.action == "fork" else ""
             raise CharmerError(exc.message, f"charmer -r {target.session['id']}{fork} --profile NAME") from None
         raise
@@ -148,12 +147,11 @@ def trust_needed():
 
 
 def trust_step():
-    from charmer import claude
+    from charmer import claude, tui
 
     message = ("Claude Code asks once whether to trust charmer's session folder. charmer opens Claude Code there now. "
                "Choose 'Yes, I trust this folder', then type /exit.")
-    print(message, "Open Claude Code? [y/N]", end=" ", file=sys.stderr, flush=True)
-    if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+    if not tui.confirm("Trust the session folder", message, "Open Claude Code"):
         raise CharmerError("launch cancelled", "run charmer when you are ready to trust the session folder")
     path = util.state_dir() / "trust-settings.json"
     env = _environment(catalog.load(), catalog.config()["settings"])
@@ -175,6 +173,7 @@ def perform(plan):
         if binding.provider not in connected:
             raise profiles.disconnected(plan.cat, binding.provider)
     gateway.ensure(interactive=plan.interactive)
+    gateway.apply()
     if plan.interactive and trust_needed():
         trust_step()
     if not plan.cwd.is_dir():

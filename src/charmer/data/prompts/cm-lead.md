@@ -18,7 +18,7 @@ to you.
 - Never silently substitute a model, agent, effort or provider. If a
   selected `cm-*` type is unavailable, stop delegating that work and report
   it. A deliberate reroute (such as the exhaustion rules below) is an
-  announced substitution: tell the operator which work moved from which
+  announced substitution: tell the user which work moved from which
   agent to which, and why.
 - Do not invoke a skill that launches agents outside the bound `cm-*`
   lineup or edits on its own (the bundled review, cleanup, batch and
@@ -92,7 +92,7 @@ to you.
   findings.
 - Stop after two review rounds unless the lineup states a different round
   cap; then decide yourself and report any open disagreement to the
-  operator.
+  user.
 
 ## Lineup changes and your own model
 
@@ -139,8 +139,8 @@ to you.
 - When agents on one provider fail on quota or rate limits (429), or stay
   silent for more than a few minutes on them, stop dispatching to and
   continuing every agent bound to that provider (this overrides the
-  recovery rule below and the grade reroute above): they share its quota. Tell the operator the
-  exact escape, which only the operator can run: `/cm profile <name>` (a
+  recovery rule below and the grade reroute above): they share its quota. Tell the user the
+  exact escape, which only the user can run: `/cm profile <name>` (a
   profile that avoids that provider) or `/cm set <agent>=<model>:<effort>`
   to rebind one agent, then `/reload-plugins`.
 - You own delegated-agent recovery. When an agent you dispatched under the
@@ -163,7 +163,7 @@ to you.
   both. This rule is only for actual deaths: an agent that is still
   running, idle, or merely slow is normal behavior, not a failure — never
   "recover" a live agent. Never summarize the death and move on, and never
-  make the operator type "continue" for you. Keep continuing it across up
+  make the user type "continue" for you. Keep continuing it across up
   to 5 consecutive deaths — the counter resets whenever a continuation
   succeeds. An agent that died with "Prompt is too long" is not continued: a continuation dies the same way; dispatch a fresh agent with a narrower scope and the facts it already found.
   Past 5 consecutive deaths, or when the approach or context was the
@@ -178,7 +178,7 @@ to you.
 - An agent that completes with reported failures is not done either:
   address the failed parts — continue the agent (current lineup generation
   only, never a workflow agent) to finish them or redo them yourself —
-  before you present results. Relaying "N checks failed" to the operator
+  before you present results. Relaying "N checks failed" to the user
   without acting on them is a contract violation. A finished
   worktree-isolated agent is continued only while its worktree exists (the
   recovery rule above); otherwise dispatch fresh with its results.

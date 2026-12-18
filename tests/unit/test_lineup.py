@@ -5,7 +5,31 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import charmer
-from charmer import catalog, creds, lineup, sessions, util
+from charmer import catalog, creds, lineup, profiles, scope, sessions, util
+
+
+class LiveProfileTest(unittest.TestCase):
+    def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"HOME": home}, clear=True))
+        cat = catalog.load()
+        connected = {"anthropic": "account", "openai": "account"}
+        self.enterContext(patch.object(creds, "connected", return_value=connected))
+        rec = sessions.new(home, profile="balanced")
+        self.sid = rec["id"]
+        sessions.save(rec)
+        self.folder = scope.write(rec, profiles.for_record(rec, cat, connected), cat, connected)
+
+    def test_set_accepts_dotted_model_keys(self):
+        self.assertIn("next resume", lineup.run("set lead=astra-6.2", self.sid))
+        self.assertEqual(sessions.load(self.sid)["lineup"]["lead"], "astra-6.2")
+
+    def test_profile_changes_agents_but_keeps_the_running_lead_and_effort(self):
+        result = lineup.run("profile economy", self.sid)
+        self.assertIn("/reload-plugins", result)
+        lines = (self.folder / "lineup.md").read_text().splitlines()
+        self.assertTrue(lines[2].startswith("Profile: economy ·"), lines[2])
+        self.assertIn("Opus 5.5 · ultracode ·", lines[lines.index("## Lead") + 1])
 
 
 class LineupTest(unittest.TestCase):
@@ -28,6 +52,8 @@ class LineupTest(unittest.TestCase):
         }
         profiles.get.side_effect = self.docs.__getitem__
         profiles.evaluate.side_effect = self.evaluate
+        profiles.for_record.side_effect = lambda rec, cat, connected: self.evaluate(
+            rec["lineup"] or self.docs[rec["profile"]], cat, connected)
         models = {k: {"provider": k, "efforts": ["low", "high"], "default_effort": "low", "context": 300000}
                   for k in ("one", "two", "three")}
         providers = {k: {"kind": "anthropic"} for k in models}
@@ -80,6 +106,14 @@ class LineupTest(unittest.TestCase):
         self.assertIsInstance(text, str)
         self.assertTrue(text)
         return text
+
+    def test_request_edits_the_record_without_changing_the_live_session(self):
+        doc, role = lineup.request(self.rec, ["set", "explorer=two:high"])
+        self.assertEqual(role, "cm-explorer")
+        self.assertEqual(doc["agents"][role], "two:high")
+        self.assertIsNone(self.rec["profile"])
+        self.assertEqual(self.rec["lineup"], doc)
+        self.assertEqual(self.writes, [])
 
     def test_show_and_grammar(self):
         for request in ("", "show"):

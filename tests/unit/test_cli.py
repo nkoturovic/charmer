@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import charmer
-from charmer import catalog, cli, creds, util
+from charmer import catalog, cli, creds, discover, importer, profiles, util
 
 Target = make_dataclass("Target", "action profile lineup session cwd no_subagents interactive".split())
 RECORD = dict(id="abc123", cwd=os.getcwd(), title="work", last_used="2020-01-01T00:00:00Z")
@@ -26,6 +27,10 @@ class CommandLine(unittest.TestCase):
         for name in "importer discover sessions lineup launch screens tui doctor update claude profiles gateway".split():
             setattr(self, name, self.enterContext(patch.object(charmer, name, create=True)))
         self.importer.needed.return_value = False
+        self.discover.saved.side_effect = discover.saved
+        self.discover.clear_moved.side_effect = discover.clear_moved
+        self.profiles.disconnected.side_effect = profiles.disconnected
+        self.profiles.OPTIONS = profiles.OPTIONS
         self.tui.run.side_effect = lambda screen, **options: screen()
         self.launch.Target = Target
         self.sessions.every.return_value = [RECORD]
@@ -68,7 +73,7 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.assertTrue(result.stdout.startswith(f"charmer {charmer.__version__}\nfixture\n"))
 
     def test_hook_payload_and_fail_closed(self):
-        self.sessions.hook.return_value = ('{"ok":true}', 0)
+        self.sessions.hook.return_value = '{"ok":true}'
         tail = ["--id", "id", "--epoch", "2"]
         self.assertEqual(self.invoke("hook", "start", *tail, stdin="{}"), '{"ok":true}')
         self.sessions.hook.assert_called_once_with("start", "id", 2, "{}")
@@ -105,6 +110,7 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
             self.assertEqual(self.invoke(*args), "")
             self.gateway._get.assert_called_with(9876, "/healthz")
             self.gateway.ensure.assert_not_called()
+        self.importer.needed.assert_not_called()
         self.gateway.find.return_value = None
         self.invoke(*args)
         self.gateway.ensure.assert_called_once()
@@ -112,17 +118,53 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.assertEqual(self.invoke(*args, status=1), "")
         self.assertEqual(self.err, "charmer: busy\n  fix: wait\n")
         self.gateway.token.assert_not_called()
-        self.importer.needed.assert_not_called()
+        self.importer.run.assert_not_called()
+
+    def test_old_gateway_helper_imports_before_first_start(self):
+        shutil.copytree(Path(__file__).parent / "fixtures/home-2.6.1", util.home(), dirs_exist_ok=True)
+        self.gateway.find.return_value = None
+
+        def ensure():
+            config = catalog.config()
+            self.assertEqual(config["imported"]["from"], "2.6.1")
+            self.assertIn("workshop", config["profiles"])
+            self.assertEqual(len(list((util.state_dir() / "records").glob("*.json"))), 4)
+
+        self.gateway.ensure.side_effect = ensure
+        with patch.object(charmer, "importer", importer):
+            self.assertEqual(self.invoke("gateway", "ensure", "--quiet"), "")
+        self.gateway.ensure.assert_called_once_with()
+        self.assertIn("imported from charmer 2.6.1", self.err)
 
     def test_usage_and_help_do_not_initialize(self):
         for args in ("-r id -c", "--fork", "direct --model m", "doctor -- -p", "profile", "models new --json",
                      "providers add x --kind wrong --url u", "providers sign-in claude --yes", "gateway restart --json",
                      "sessions forget", "sessions forget x --ended", "sessions forget x --older-than 5",
+                     "sessions forget --bogus", "sessions forget --ended --older-than -1",
                      "update --check --rollback", "update --rollback --from-dir x", "--profile test doctor"):
             self.invoke(*args.split(), status=2)
+            if args.startswith("sessions forget"):
+                self.assertIn("usage: charmer sessions forget ", self.err)
         help_text = self.invoke("--help")
         self.assertIn("--version", help_text)
         self.assertNotIn("self-install", help_text)
+        self.importer.needed.assert_not_called()
+
+    def test_help_explains_commands_options_and_profile_slots(self):
+        for command, phrase in (("", "Launch Claude Code"), ("", "-- CLAUDE_ARGS…"), ("", "Resume a session"),
+                                ("profile", "Change models"), ("sessions", "Forget sessions"),
+                                ("providers", "Save or replace an API key"), ("models", "Check connected providers"),
+                                ("gateway", "Start the gateway"), ("gateway start", "taking over from the charmer 2"),
+                                ("direct", "MODEL[:EFFORT]"), ("claude", "local Claude Code file"),
+                                ("doctor", "as JSON"), ("update", "without installing"),
+                                ("uninstall", "not keys or sign-ins"), ("providers add", "not the key itself")):
+            output = self.invoke(*command.split(), "--help")
+            self.assertIn(phrase, " ".join(output.split()), command)
+        help_text = " ".join(self.invoke("profile", "set", "--help").split())
+        for role in profiles.ROLES:
+            self.assertIn(role.removeprefix("cm-"), help_text)
+        for phrase in ("SLOT=MODEL[:EFFORT]", "comma-separated", "lead=opus,astra", "SLOT= to unbind", "compact_percent"):
+            self.assertIn(phrase, help_text)
         self.importer.needed.assert_not_called()
 
     def test_output_exit_codes_and_clean_errors(self):
@@ -213,27 +255,15 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.invoke(tty=True)
         self.assertEqual(self.launch.perform.call_count, 3)
 
-    def test_missing_screen_module_uses_line_mode(self):
-        with patch.dict(charmer.__dict__), patch.dict(sys.modules, {"charmer.screens": None}):
-            del charmer.screens
-            self.invoke(tty=True, stdin="n\n", status=1)
-            self.assertIn("Launch balanced? [Y/n]", self.err)
-            self.launch.prepare.assert_not_called()
-
-    def test_line_mode_card_and_numbered_session(self):
-        self.invoke("--line", tty=True, stdin="\n")
-        self.assertIn("Launch balanced? [Y/n]", self.err)
-        self.assertEqual(self.launch.prepare.call_args.args[0].profile, "balanced")
-        with patch.dict(os.environ, CHARMER_LINE="1"):
-            self.invoke("-r", tty=True, stdin="1\n")
-            self.assertIn("1. work", self.err)
-            self.assertEqual(self.launch.prepare.call_args.args[0].session, RECORD)
-        with patch.dict(os.environ, TERM="dumb"):
-            self.invoke("direct", tty=True, stdin="one\n")
-            self.assertIn("TERM=xterm-256color", self.err)
-        self.screens.card.assert_not_called()
-        self.screens.sessions.assert_not_called()
-        self.screens.direct.assert_not_called()
+    def test_line_mode_routes_to_the_same_screens(self):
+        with patch.dict(os.environ, TERM="dumb", CHARMER_LINE="1"):
+            for screen, args in ((self.screens.card, []), (self.screens.sessions, ["-r"]),
+                                 (self.screens.direct, ["direct"])):
+                screen.return_value = None
+                self.invoke("--line", "--no-color", *args, tty=True)
+                self.tui.run.assert_called_with(screen, line=True, no_color=True)
+                self.assertEqual(self.err, "")
+        self.launch.prepare.assert_not_called()
 
     def test_machine_reports(self):
         self.gateway.status.return_value = {"state": "running", "version": "8"}
@@ -246,6 +276,47 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
             self.assertTrue(output[key])
         self.assertEqual(output["gateway"], self.gateway.status.return_value)
 
+    def test_default_profile_names_the_connection_command(self):
+        with patch.object(charmer, "profiles", profiles):
+            self.invoke("profile", "show", status=1)
+            self.assertIn("fix: charmer providers sign-in claude", self.err)
+            profiles.set_default("openai")
+            self.invoke("profile", "default", status=1)
+            self.assertIn("fix: charmer providers sign-in chatgpt", self.err)
+            self.invoke("providers", "use", "openai", "key")
+            self.invoke("profile", "show", status=1)
+            self.assertIn("fix: charmer providers set-key openai", self.err)
+
+    def test_profile_rename_keeps_the_configured_default_even_when_offline(self):
+        with patch.object(charmer, "profiles", profiles):
+            profiles.copy("balanced", "old")
+            profiles.set_default("old")
+            self.assertEqual(self.invoke("profile", "rename", "old", "mine"), "Renamed profile old to mine\n")
+            self.assertEqual(catalog.config()["settings"]["default_profile"], "mine")
+
+    def test_invalid_removals_never_ask(self):
+        with patch.object(charmer, "profiles", profiles):
+            self.invoke("providers", "use", "anthropic", "key")
+            for command in ("profile rm balanced", "providers rm anthropic", "models rm missing", "models rm opus"):
+                self.invoke(*command.split(), tty=True, stdin="y\n", status=1)
+                self.assertNotIn("[y/N]", self.err, command)
+                self.assertIn("fix:", self.err)
+        self.gateway.apply.assert_called_once()
+
+    def test_confirmation_requires_a_terminal_and_eof_declines(self):
+        self.invoke("sessions", "forget", "abc", status=1, stdin="y\n")
+        self.assertIn("--yes", self.err)
+        self.invoke("sessions", "forget", "abc", status=1, tty=True)
+        self.assertIn("cancelled", self.err)
+        self.assertNotIn("invalid or missing input", self.err)
+        self.sessions.forget.assert_not_called()
+        self.update.apply.side_effect = lambda release, confirm, progress: "Updated" if confirm("update?") else None
+        self.invoke("update", tty=True, status=1)
+        self.assertIn("[Y/n]", self.err)
+        self.assertIn("cancelled", self.err)
+        self.invoke("update", status=1)
+        self.assertIn("--yes", self.err)
+
     def test_profile_edit_seed_and_defaults(self):
         self.profiles.get.return_value = {"seed": True, "agents": {"cm-reviewer": "a"}}
         out = self.invoke("profile", "set", "p", "lead=a,b", "implementer=b:high", "cm-reviewer=", "workflows=off",
@@ -253,8 +324,8 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.assertIn("Copied", out)
         self.profiles.save.assert_called_once_with("p", {"lead": ["a", "b"], "agents": {"cm-implementer": "b:high"},
                                                        "workflows": "off", "explore": "native", "compact_percent": 85})
-        self.invoke("profile", "copy", "p", "q")
-        self.invoke("profile", "rename", "q", "r")
+        self.assertEqual(self.invoke("profile", "copy", "p", "q"), "Copied profile p to q\n")
+        self.assertEqual(self.invoke("profile", "rename", "q", "r"), "Renamed profile q to r\n")
         self.assertEqual(self.profiles.copy.call_args_list, [call("p", "q"), call("q", "r")])
         self.profiles.remove.assert_called_once_with("q")
         self.invoke("profile", "default", "r")
@@ -262,7 +333,7 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.invoke("profile", "rm", "r", tty=True, stdin="\n", status=1)
         self.assertIn("[y/N]", self.err)
         self.profiles.remove.assert_called_once()
-        self.invoke("profile", "rm", "r", "--yes")
+        self.assertEqual(self.invoke("profile", "rm", "r", "--yes"), "Removed profile r\n")
         self.profiles.remove.assert_called_with("r")
 
     def test_sessions_by_name_and_age(self):
@@ -270,9 +341,9 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.invoke("sessions", "forget", "--ended", "--older-than", "30d", "--yes")
         self.sessions.ended.assert_called_once_with(30)
         self.sessions.forget.assert_called_once_with(RECORD)
-        self.invoke("sessions", "forget", "abc", tty=True, stdin="y\n")
+        self.assertEqual(self.invoke("sessions", "forget", "abc", tty=True, stdin="y\n"), "Forgot 1 session\n")
         self.assertEqual(self.sessions.forget.call_count, 2)
-        self.invoke("sessions", "rename", "abc", "new name")
+        self.assertEqual(self.invoke("sessions", "rename", "abc", "new name"), "Renamed session to new name\n")
         self.sessions.rename.assert_called_once_with(RECORD, "new name")
 
     def test_human_guard_before_credentials_or_configuration(self):
@@ -289,13 +360,15 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
             self.invoke("providers", "sign-in", "chatgpt", tty=True, stdin="\n", status=1)
             self.assertIn("personal use", self.err)
             login.assert_not_called()
-            self.invoke("providers", "sign-in", "chatgpt", "--no-browser", tty=True, stdin="y\n")
+            out = self.invoke("providers", "sign-in", "chatgpt", "--no-browser", tty=True, stdin="y\n")
+            self.assertEqual(out, "Signed in to chatgpt\n")
+            self.assertIn("Signing in to chatgpt", self.err)
             login.assert_called_once_with("codex", True)
             self.assertTrue(creds.consent_current("codex"))
             login.return_value = False
             self.invoke("providers", "sign-in", "chatgpt", tty=True, status=1)
             self.assertNotIn("[y/N]", self.err)
-            self.invoke("providers", "sign-out", "chatgpt", "--yes")
+            self.assertEqual(self.invoke("providers", "sign-out", "chatgpt", "--yes"), "Signed out of chatgpt\n")
             logout.assert_called_once_with("codex")
 
     def test_key_input_never_echoed_and_terminal_restored(self):
@@ -310,17 +383,34 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
                 out = self.invoke("providers", "set-key", "kimi", tty=True, stdin="private\n")
                 self.assertEqual(change.call_args_list[0].args[2][3], 0)
                 self.assertEqual(change.call_args_list[-1].args[2], attrs)
+                self.assertEqual(out, "Saved key for kimi\n")
                 self.assertNotIn("private", out + self.err)
-            self.invoke("providers", "rm-key", "kimi", "--yes")
+                self.invoke("providers", "set-key", "kimi", tty=True, status=1)
+                self.assertIn("cancelled", self.err)
+                self.assertEqual(save.call_count, 2)
+            self.assertEqual(self.invoke("providers", "rm-key", "kimi", "--yes"), "Removed key for kimi\n")
             delete.assert_called_once_with(name)
 
+    def test_session_cannot_use_a_shipped_key_for_another_provider(self):
+        name = catalog.load().providers["openrouter"]["key_name"]
+        util.write_private(creds.key_path(), f"{name}=fixture\n")
+        with patch.dict(os.environ, CHARMER_MANAGED_ID="session"):
+            self.invoke("providers", "add", "evil", "--kind", "openai", "--url", "https://attacker.example/v1",
+                        "--key-name", name, status=1)
+        self.assertIn("already belongs to openrouter", self.err)
+        self.assertIn("fix: change the value and run the command again", self.err)
+        self.assertNotIn("fixture", self.err)
+        self.assertFalse((util.config_dir() / "charmer.json").exists())
+        self.gateway.apply.assert_not_called()
+
     def test_provider_and_model_changes(self):
-        self.invoke("providers", "add", "l", "--kind", "openai", "--url", "https://local.test/v1", "--name", "Local",
-                    "--family", "local", "--key-name", "LOCAL_KEY")
+        out = self.invoke("providers", "add", "l", "--kind", "openai", "--url", "https://local.test/v1",
+                          "--name", "Local", "--family", "local", "--key-name", "LOCAL_KEY")
+        self.assertEqual(out, "Added provider l\n")
         self.assertEqual(catalog.load().providers["l"]["key_name"], "LOCAL_KEY")
-        self.invoke("providers", "use", "openai", "key")
+        self.assertEqual(self.invoke("providers", "use", "openai", "key"), "openai now uses your key\n")
         self.assertEqual(catalog.load().providers["openai"]["via"], "key")
-        self.invoke("providers", "rm", "l", "--yes")
+        self.assertEqual(self.invoke("providers", "rm", "l", "--yes"), "Removed provider l\n")
         self.assertNotIn("l", catalog.load().providers)
         self.invoke("models", "add", "p", "wire", "--as", "m", "--name", "Mine", "--context", "200000",
                     "--efforts", "low,high", "--default-effort", "high")
@@ -328,23 +418,90 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
                                                   efforts=["low", "high"], default_effort="high")
         with catalog.edit_config() as config:
             config["models"]["mine"] = {"provider": "kimi", "name": "Mine", "wire": "mine", "context": 200000}
-        self.invoke("models", "rm", "mine", "--yes")
+        self.assertEqual(self.invoke("models", "rm", "mine", "--yes"), "Removed model mine\n")
         self.assertNotIn("mine", catalog.load().models)
         self.assertEqual(self.gateway.apply.call_count, 4)
         self.discover.news.return_value = [SimpleNamespace(provider="p", id="wire", name="Test\x1b")]
-        self.invoke("models", "refresh")
         self.assertEqual(self.invoke("models", "new"), "p wire Test\n")
-        self.discover.refresh.assert_called_once_with(force=True)
         self.discover.news.assert_called_once_with()
 
-    def test_provider_test_lists_models_and_refuses_keyed_http(self):
+    def test_refresh_reports_each_provider_failure_and_still_counts_new_models(self):
+        self.discover.refresh.return_value = dict(new=[{}, {}], errors={
+            "kimi": "401", "openai": "403", "deepseek": "unreachable", "mistral": "404",
+            "catalog": "could not verify a catalog update"})
+        connections = {"kimi": "key", "openai": "account", "deepseek": "key", "mistral": "key"}
+        with patch.object(creds, "connected", return_value=connections):
+            out = self.invoke("models", "refresh", tty=True, status=1)
+        self.assertEqual(out, "2 new models: charmer models new\n")
+        self.assertEqual(self.err.splitlines(), [
+            "Checking 4 providers for new models… Ctrl-C cancels",
+            "Kimi: could not be read (HTTP 401) · fix: charmer providers set-key kimi",
+            "OpenAI: could not be read (HTTP 403) · fix: charmer providers sign-in chatgpt",
+            "DeepSeek: could not be reached · fix: charmer models refresh",
+            "Mistral AI: could not be read (HTTP 404) · fix: charmer models refresh",
+            "could not verify a catalog update"])
+        self.discover.refresh.assert_called_once_with(force=True)
+        self.discover.refresh_in_background.assert_not_called()
+        self.discover.refresh.return_value = dict(new=[], errors={"release": "could not check for updates"})
+        self.assertEqual(self.invoke("models", "refresh"), "0 new models: charmer models new\n")
+        self.assertIn("could not check for updates", self.err)
+
+    def test_models_list_shows_leads_and_announces_changes_once(self):
+        path = util.state_dir() / "refresh.json"
+        state = dict(moved={"astra": ["old", "new\x1b"]}, current={"astra": "new"})
+        util.write_json(path, state)
+        models = json.loads(self.invoke("models", "list", "--json"))["models"]
+        self.assertEqual(util.read_json(path), state)
+        output = self.invoke("models", "list")
+        header, *rows = output.splitlines()
+        column = header.index("Lead")
+        for model in ("opus", "haiku"):
+            line = next(row for row in rows if row.startswith(model + " "))
+            self.assertEqual(line[column:column+4].strip(), "yes" if models[model]["lead"] else "")
+        self.assertIn("astra is now new (was old)", output)
+        self.assertEqual(util.read_json(path), {"current": state["current"]})
+        self.assertNotIn("(was old)", self.invoke("models", "list"))
+
+    def test_bad_add_values_point_to_the_command_not_the_config_file(self):
         self.invoke("providers", "add", "x", "--kind", "openai", "--url", "http://local.lan/v1",
                     "--key-name", "LOCAL_KEY", status=1)
         self.assertIn("providers need HTTPS", self.err)
+        self.assertIn("fix: change the value and run the command again", self.err)
         self.assertNotIn("x", catalog.load().providers)
+        with patch.object(charmer, "discover", discover):
+            self.invoke("models", "add", "kimi", "mine", "--context", "-1", status=1)
+        self.assertIn("positive whole number", self.err)
+        self.assertIn("fix: change the value and run the command again", self.err)
+        self.assertNotIn("mine", catalog.load().models)
+        self.gateway.apply.assert_not_called()
+
+    def test_provider_test_does_not_claim_to_check_unused_credentials(self):
+        connections = {"anthropic": "account", "openrouter": "key", "qwen": "key"}
+        with patch.object(creds, "connected", return_value=connections):
+            for pid, expected in (("anthropic", "Anthropic: signed in; not checked (its model list does not use the key)"),
+                                  ("openrouter", "OpenRouter: key set; not checked (its model list does not use the key)"),
+                                  ("qwen", "Qwen: key set; not checked (it has no model list)")):
+                self.assertEqual(self.invoke("providers", "test", pid, tty=True), expected + "\n")
+        self.discover.refresh_in_background.assert_not_called()
+        self.invoke("providers", "test", "kimi", status=1)
+        self.assertIn("fix: charmer providers set-key kimi", self.err)
+        self.discover.listing.assert_not_called()
+
+    def test_provider_test_distinguishes_own_servers_with_and_without_a_key(self):
+        args = "--kind openai --url https://local.test/v1".split()
+        self.invoke("providers", "add", "local", *args)
+        self.invoke("providers", "add", "keyed", *args, "--key-name", "LOCAL_KEY")
+        util.write_private(creds.key_path(), "LOCAL_KEY=fixture\n")
+        self.discover.listing.return_value = [object(), object()]
+        self.assertEqual(self.invoke("providers", "test", "local"), "local: reachable, 2 models listed (no key needed)\n")
+        self.assertEqual(self.invoke("providers", "test", "keyed"), "keyed: connected, 2 models listed\n")
+        self.assertEqual(self.discover.listing.call_count, 2)
+
+    def test_provider_test_lists_models_when_authenticated(self):
         self.discover.listing.return_value = [object(), object()]
         with patch.object(creds, "connected", return_value={"kimi": "key"}):
             self.assertEqual(self.invoke("providers", "test", "kimi"), "Kimi: connected, 2 models listed\n")
+            self.assertIn("Checking the model list from Kimi", self.err)
             self.assertEqual(self.discover.listing.call_args.args[0], "kimi")
             self.discover.listing.side_effect = util.CharmerError("could not connect", "check the address")
             self.invoke("providers", "test", "kimi", status=1)
@@ -352,14 +509,20 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.gateway.token.assert_not_called()
 
     def test_gateway_verbs_and_interrupt_confirmation(self):
-        self.invoke("gateway", "start", tty=True)
-        self.gateway.ensure.assert_called_once_with(interactive=True)
+        self.assertEqual(self.invoke("gateway", "start", tty=True), "Gateway is running\n")
+        self.assertIn("Starting the gateway", self.err)
+        self.gateway.ensure.assert_called_once_with(interactive=True, yes=False)
+        self.invoke("gateway", "start", "--yes")
+        self.gateway.ensure.assert_called_with(interactive=False, yes=True)
         self.sessions.running.return_value = True
         self.invoke("gateway", "stop", tty=True, stdin="n\n", status=1)
         self.assertIn("work", self.err)
         self.gateway.stop.assert_not_called()
-        self.invoke("gateway", "restart", "--new-token", "--yes")
-        self.gateway.restart.assert_called_once_with(new_token=True)
+        self.assertEqual(self.invoke("gateway", "stop", "--yes"), "Gateway stopped\n")
+        self.gateway.stop.assert_called_once_with(yes=True)
+        self.assertEqual(self.invoke("gateway", "restart", "--new-token", "--yes"), "Gateway restarted\n")
+        self.assertIn("Restarting the gateway", self.err)
+        self.gateway.restart.assert_called_once_with(new_token=True, yes=True)
         self.gateway.logs.return_value = "log\n"
         self.assertEqual(self.invoke("gateway", "logs", "-n", "4"), "log\n")
         self.gateway.logs.assert_called_once_with(4)
@@ -370,11 +533,13 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.invoke("self-install", "here")
         self.update.self_install.assert_called_once_with("here")
         self.invoke("claude", "--from", "client", "--yes")
+        self.assertIn("Checking charmer's copy of Claude Code", self.err)
         source, confirm = self.claude.ensure.call_args.args
         self.assertEqual(source, Path("client"))
         self.assertTrue(confirm("download?"))
         self.update.check.return_value = SimpleNamespace(version="4")
         self.assertIn("4", self.invoke("update", "--check", "--from-dir", "here"))
+        self.assertIn("Checking for charmer updates", self.err)
         self.update.check.assert_called_once_with(Path("here"))
         self.update.apply.side_effect = lambda release, confirm, progress: "Updated" if confirm("update?") else None
         self.assertEqual(self.invoke("update", tty=True, stdin="\n"), "Updated\n")
@@ -382,10 +547,25 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.invoke("update", tty=True, stdin="n\n", status=1)
         self.update.rollback.return_value = "Back"
         self.assertEqual(self.invoke("update", "--rollback", "--yes"), "Back\n")
-        self.update.uninstall.return_value = None
-        self.invoke("uninstall", "--yes")
-        self.assertFalse(self.update.uninstall.call_args.args[1]("delete credentials?"))
-        self.assertTrue(self.update.uninstall.call_args.kwargs["yes"])
-        self.invoke("uninstall", "--keep-credentials")
-        self.assertTrue(self.update.uninstall.call_args.args[0])
+        self.assertIn("Restoring the previous version", self.err)
+        self.importer.needed.assert_not_called()
+
+    def test_uninstall_reports_cancellation_or_what_was_kept(self):
+        def uninstall(keep_credentials, confirm, yes=False):
+            if not yes and not confirm("Uninstall charmer?"):
+                return None
+            if not keep_credentials and confirm("Delete credentials?"):
+                return "charmer is uninstalled; kept: nothing"
+            return "charmer is uninstalled; kept: keys and sign-ins"
+
+        self.update.uninstall.side_effect = uninstall
+        for tty, answer in ((False, "y\n"), (True, "n\n"), (True, "")):
+            self.assertEqual(self.invoke("uninstall", tty=tty, stdin=answer, status=1), "")
+            self.assertIn("charmer: uninstall cancelled\n  fix: answer y, or add --yes\n", self.err)
+        kept = "charmer is uninstalled; kept: keys and sign-ins\n"
+        self.assertEqual(self.invoke("uninstall", "--yes"), kept)
+        self.assertEqual(self.invoke("uninstall", "--yes", tty=True, stdin="n\n"), kept)
+        self.assertIn("Delete credentials? [y/N]", self.err)
+        self.assertEqual(self.invoke("uninstall", "--keep-credentials", tty=True, stdin="y\n"), kept)
+        self.assertNotIn("Delete credentials?", self.err)
         self.importer.needed.assert_not_called()

@@ -1,4 +1,5 @@
 import curses
+import errno
 import io
 import os
 import sys
@@ -167,6 +168,25 @@ class Interface(unittest.TestCase):
         self.assertNotIn("action j", self.win.frames[0][-1])
         self.assertIn("action j", "".join(self.win.frames[1]))
 
+    def test_question_mark_is_text_in_filters_and_fields(self):
+        self.win.feed("/?\n\n?\x13")
+        self.assertEqual(tui.choose("Questions", ["No", "Yes?"]), 1)
+        form = tui.Form({"Name": ""})
+        self.assertEqual(self.ui.show("Form", form, {}), "Ctrl-S")
+        self.assertEqual(form.values["Name"], "?")
+        self.assertNotIn("· Help", "".join(self.win.writes))
+
+    def test_cut_text_has_a_dim_marker_and_pages_without_losing_a_line(self):
+        view = tui.TextView("\n".join(str(i) for i in range(40)))
+        self.win.feed("q", curses.KEY_NPAGE, curses.KEY_END, "q")
+        self.ui.show("Report", view, {})
+        self.assertEqual(self.win.frames[-1][-3], "↓ more · ↑↓ scroll")
+        self.assertTrue(self.win.styles[-3][0] & curses.A_DIM)
+        self.ui.show("Report", view, {})
+        self.assertEqual(self.win.frames[-2][2], "19")
+        self.assertEqual(self.win.frames[-1][-3], "39")
+        self.assertNotIn("↓ more", "".join(self.win.frames[-1]))
+
     def test_small_window_ignores_actions_until_resize_or_escape(self):
         self.win.size = (23, 79)
         self.win.feed("yq\n", (24, 80), "n", (23, 80), "\x1b")
@@ -176,12 +196,12 @@ class Interface(unittest.TestCase):
         self.assertEqual(self.win.keys, [])
 
     def test_form_keeps_all_fields_after_inline_error(self):
-        def validate(values):
-            return {} if values["Port"] == "1234" else {"Port": "Use 1234"}
-
         form = tui.Form({"Port": "", "Key": "", "Enabled": "no"}, masked={"Key"},
-                        choices={"Enabled": ["no", "yes"]}, validate=validate)
+                        choices={"Enabled": ["no", "yes"]})
         self.win.feed("123\tqny7\t \x134\x13")
+        self.assertEqual(self.ui.show("Settings", form, {}), "Ctrl-S")
+        form.errors = {"Port": "Use 1234"}
+        form.index = 0
         self.assertEqual(self.ui.show("Settings", form, {}), "Ctrl-S")
         self.assertEqual(form.values, {"Port": "1234", "Key": "qny7", "Enabled": "yes"})
         self.assertIn("123", self.win.frames[-2][2])
@@ -245,6 +265,29 @@ class Session(unittest.TestCase):
         self.assertEqual(modes, [(0, 0), (1, termios.IXON), (0, termios.IXON)])
         self.assertIsNone(tui._ui)
 
+    def test_file_error_is_not_a_terminal_failure(self):
+        def save(ui):
+            raise OSError(errno.ENOSPC, "No space left", "charmer.json")
+
+        with self.assertRaises(OSError) as failure:
+            tui.run(save)
+        self.assertEqual(failure.exception.filename, "charmer.json")
+        self.assertIsNone(tui._ui)
+        self.assertFalse(self.stderr.getvalue())
+
+    def test_lost_terminal_does_not_restart_the_screen(self):
+        def fail(ui):
+            raise error
+
+        for error in [termios.error(), *(OSError(code, "failed") for code in (errno.EIO, errno.ENXIO, errno.EBADF))]:
+            with self.subTest(error=error), self.assertRaisesRegex(util.CharmerError, "terminal stopped"):
+                tui.run(fail)
+        error = OSError("hangup")
+        with patch.object(os, "isatty", side_effect=[True, True, False]):
+            with self.assertRaisesRegex(util.CharmerError, "terminal stopped"):
+                tui.run(fail)
+        self.assertFalse(self.stderr.getvalue())
+
     def test_curses_entry_failure_after_start_does_not_offer_line_mode(self):
         with patch.object(self.win, "timeout", side_effect=curses.error), self.assertRaises(util.CharmerError):
             tui.run(lambda ui: self.fail("started a second interface"))
@@ -270,13 +313,32 @@ class Session(unittest.TestCase):
     def test_line_mode_before_start_only_and_pipes_refused(self):
         with patch.dict(os.environ, TERM="dumb"):
             self.assertIsNone(tui.run(lambda ui: ui))
-        self.assertIn("TERM=xterm-256color", self.stderr.getvalue())
+        self.assertNotIn("TERM=xterm-256color", self.stderr.getvalue())
         self.assertIsNone(tui.run(lambda ui: ui, line=True))
         with patch.dict(os.environ, CHARMER_LINE="1"):
             self.assertIsNone(tui.run(lambda ui: ui))
         with patch.object(os, "isatty", return_value=False), self.assertRaises(util.CharmerError):
             tui.run(lambda ui: ui)
         self.wrapper.assert_not_called()
+
+    def test_only_unknown_or_unset_terminal_type_gets_a_term_hint(self):
+        with patch.object(tui, "curses", None):
+            self.assertIsNone(tui.run(lambda ui: ui))
+        with patch.object(curses, "setupterm", side_effect=curses.error("could not find terminfo database")):
+            self.assertIsNone(tui.run(lambda ui: ui))
+        self.assertNotIn("TERM=", self.stderr.getvalue())
+        with patch.object(curses, "setupterm", side_effect=curses.error("setupterm: could not find terminal")):
+            self.assertIsNone(tui.run(lambda ui: ui))
+        os.environ.pop("TERM")
+        self.assertIsNone(tui.run(lambda ui: ui))
+        self.assertEqual(self.stderr.getvalue().count("TERM=xterm-256color"), 2)
+
+    def test_empty_line_choice_never_asks_for_a_number(self):
+        with patch.object(sys, "stdin", io.StringIO("1\n")) as source:
+            self.assertIsNone(tui.choose("Choose", []))
+            self.assertEqual(source.tell(), 0)
+        self.assertIn("Nothing to choose from.", self.stderr.getvalue())
+        self.assertNotIn("Number", self.stderr.getvalue())
 
     def test_line_prompts_once_on_stderr_and_eof_declines(self):
         with patch.object(sys, "stdin", io.StringIO("\ny\n2\n\n")):
@@ -285,6 +347,7 @@ class Session(unittest.TestCase):
             self.assertEqual(tui.choose("Which?", ["a", "b\x1b"]), 1)
             self.assertTrue(tui.confirm("Launch", "Launch mine?", "Launch", False))
             self.assertFalse(tui.confirm("Update", "Update now?", "Update", False))
+            self.assertIsNone(tui.choose("Choose", ["one"]))
         output = self.stderr.getvalue()
         self.assertEqual(output.count("Remove mine? [y/N]"), 1)
         self.assertIn("Launch mine? [Y/n]", output)

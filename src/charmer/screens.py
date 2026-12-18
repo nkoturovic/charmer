@@ -18,6 +18,9 @@ STATES = {"ready": "✓ Ready", "attention": "! Attention", "blocked": "✗ Bloc
 
 
 def _error(exc):
+    if isinstance(exc, OSError):
+        cause = exc.strerror or str(exc)
+        return "✗ " + util.clean(f"{cause}: {exc.filename}" if exc.filename else cause)
     return "✗ " + exc.message + (f" · {exc.fix}" if exc.fix else "")
 
 
@@ -74,24 +77,54 @@ def _update(ui, version, previous):
     return "✓ " + result if result else ""
 
 
+def _notes(lineup):
+    notes, families = [], []
+    for note in lineup.notes:
+        _, same, family = note.partition(": same-family review (")
+        if same:
+            families.append(family.removesuffix(")"))
+        else:
+            notes.append(note.removeprefix("cm-").replace(" and cm-", " and "))
+    if families:
+        notes.append("Same-family review (" + ", ".join(dict.fromkeys(families)) + ")")
+    return notes
+
+
+def _review(lineup, cat):
+    groups = {}
+    for author, normal, high in profiles.routing(lineup, cat):
+        groups.setdefault((normal, high), []).append(author.removeprefix("cm-"))
+    routes = []
+    for normal, high in sorted(groups, key=lambda pair: pair[0] == "its check"):
+        authors = groups[normal, high]
+        route = "checks itself" if normal == "its check" else "→ " + normal.removeprefix("cm-")
+        if high != normal:
+            route += f" (high stakes: {high.removeprefix('cm-')})"
+        routes.append(", ".join(authors) + " " + route)
+    return "Review  " + " · ".join(routes)
+
+
 def _lineup(lineup, cat):
     lead = lineup.lead
     window = scope.window(lineup, cat, catalog.config()["settings"])
     lines = [f"Lead    {lead.name} · {lead.effort or 'default'} · {lead.provider}",
              f"Window  {window.tokens:,} tokens · compact at {window.trigger:,}", ""]
+    missing = []
     for role in ROLES:
         label = role.removeprefix("cm-")
         if agent := lineup.agents.get(role):
             name = tui._clip(agent.name, 27)
             model = name + " " * (28 - util.cells(name))
             details = f"{model}{agent.effort or 'default':12}{agent.provider}"
+        elif role in lineup.unbound:
+            details = "not bound · " + lineup.unbound[role]
         else:
-            details = "not bound · " + lineup.unbound.get(role, "no model chosen")
+            missing.append(label)
+            continue
         lines.append(f"{label:21}{details}")
-    labels = {"cm-implementer-light": "light", "cm-implementer": "writer", "cm-implementer-strong": "strong",
-              "cm-lead": "lead", "cm-reviewer": "normal", "cm-reviewer-strong": "strong", "no reviewer bound": "none"}
-    routes = [f"{labels[a]}: {labels.get(r, r)}" for a, r, _ in profiles.routing(lineup, cat)]
-    return lines + ["", "Review  " + " · ".join(routes)]
+    if missing:
+        lines.append("No agent: " + ", ".join(missing) + " (the lead does this work)")
+    return lines + ["", _review(lineup, cat)]
 
 
 def card(ui=None):
@@ -110,24 +143,30 @@ def card(ui=None):
         if name not in names:
             name = profiles.default_name(cat, connected) or names[0]
         notes, lines = [], []
-        action = "launch"
+        action, blocked = "launch", ""
         try:
             lineup = profiles.evaluate(cat.profiles[name], cat, connected, name)
             lines = _lineup(lineup, cat)
-            notes.extend(lineup.notes)
+            notes.extend(_notes(lineup))
         except CharmerError as exc:
-            action = "connect"
-            notes.append((exc.message if connected else "No provider is connected") + " · c opens Providers")
+            if exc.message.endswith(" is not connected"):
+                action = "connect"
+                blocked = (exc.message if connected else "No provider is connected") + " · c opens Providers"
+            else:
+                action = "edit"
+                blocked = exc.message + " · e edits this profile"
         try:
             claude.verify()
-        except CharmerError as exc:
-            action = "get Claude Code"
-            notes.insert(0, exc.message + " Press Enter to get it.")
+        except CharmerError:
+            if blocked:
+                notes.insert(0, blocked)
+            action = "install"
+            blocked = f"Claude Code {claude.pin().version} is not installed yet · Enter gets it"
         if launch.trust_needed():
             notes.append("Claude Code will ask once to trust charmer's session folder.")
-        title = f"{name} · {names.index(name) + 1} of {len(names)}"
-        keys = {"Enter": action, "Tab": "next profile", "e": "edit", "p": "profiles", "s": "sessions",
-                "c": "providers and models", "d": "direct", "h": "doctor", "o": "settings", "Esc": "quit",
+        title = f"{name} · profile {names.index(name) + 1} of {len(names)}"
+        keys = {"Enter": action, "Tab": "next", "e": "edit", "p": "profiles", "s": "sessions",
+                "c": "providers", "d": "direct", "h": "doctor", "o": "settings", "Esc": "quit",
                 "Shift-Tab": "previous profile", "Left": "previous profile", "Right": "next profile"}
         if summary := config.get("imported", {}).get("summary"):
             lines.insert(0, summary + " · i dismiss")
@@ -144,33 +183,28 @@ def card(ui=None):
             keys["u"] = "update" if version else "go back to " + previous
         if count := len(discover.news()):
             notes.append(f"{count} new model{'s' if count != 1 else ''} · c to see {'them' if count != 1 else 'it'}")
-        if moved := discover._state().get("moved"):
+        if moved := discover.saved().get("moved"):
             notes.extend(f"{model} is now {new} (was {old})" for model, (old, new) in moved.items())
-        state = "blocked" if action != "launch" else "attention" if notes else "ready"
+        state = STATES["blocked" if blocked else "attention" if notes else "ready"]
+        footer = "✗ " + blocked if blocked else state
         text = "\n".join([*lines, f"Folder  {Path.cwd()}", *notes])
-        key = ui.show(title, tui.TextView(text), keys, STATES[state], message)
-        if moved:
-            path = util.state_dir() / "refresh.json"
-            with suppress(CharmerError), util.lock(path.with_suffix(".lock"), wait=0):
-                saved = discover._state()
-                if saved.pop("moved", None) == moved:
-                    util.write_json(path, saved)
+        key = ui.show(title, tui.TextView(text), keys, state, message, footer=footer)
         message = ""
         try:
-            if key == "Esc":
-                return None
+            if moved:
+                discover.clear_moved(moved)
             if key in ("Tab", "Shift-Tab", "Left", "Right"):
                 name = _cycle(names, name, key)
             elif key == "Enter" and action == "launch":
                 return launch.Target(profile=name, interactive=True)
-            elif key == "Enter" and action == "get Claude Code":
+            elif key == "Enter" and action == "install":
                 message = _acquire() or ""
+            elif key == "e" or key == "Enter" and action == "edit":
+                name = _editor(ui, name) or name
             elif key in ("c", "Enter"):
                 _providers(ui)
             elif key == "p":
                 name = _profiles(ui, name) or name
-            elif key == "e":
-                name = _editor(ui, name) or name
             elif key in ("s", "d"):
                 if target := sessions(ui) if key == "s" else direct(ui):
                     return target
@@ -185,8 +219,10 @@ def card(ui=None):
             elif key == "i":
                 with catalog.edit_config() as current:
                     current["imported"].pop("summary", None)
-        except CharmerError as exc:
+        except (CharmerError, OSError) as exc:
             message = _error(exc)
+        if key == "Esc":
+            return None
 
 
 def _picker(ui, role, title, current=""):
@@ -195,7 +231,9 @@ def _picker(ui, role, title, current=""):
     models = [m for m in cat.models.values() if m["provider"] in connected and (role != "lead" or m["lead"])]
     models.sort(key=lambda m: m["provider"])
     if ui is None:
-        return _choice(title, [m["key"] for m in models])
+        rows = [f"{m['key']} · {m['name']} · {m['provider']}" for m in models]
+        pick = tui.choose(title, rows, "No models are available. Connect a provider first.")
+        return models[pick]["key"] if pick is not None else None
     keys = {"Enter": "launch" if title == "Direct" else "choose", "Left": "less effort", "Right": "more effort"}
     if role != "lead":
         keys["x"] = "unbind"
@@ -207,7 +245,8 @@ def _picker(ui, role, title, current=""):
             index = i
             levels[i] = current.partition(":")[2] or levels[i]
         rows.append((model["provider"], model["name"], model["key"], f"{model['context']:,}", levels[i] or "default"))
-    items = tui.List(rows, ("Provider", "Model", "Key", "Context", "Effort"), "No models. Esc, then c to connect.", index)
+    items = tui.List(rows, ("Provider", "Model", "Short name", "Context", "Effort"),
+                     "No models. Esc, then c to connect.", index)
     while True:
         key = ui.show(title, items, keys)
         i = items.selected
@@ -284,7 +323,7 @@ def _profiles(ui, active):
             elif tui.confirm("Remove profile", f'Remove "{name}"? Running sessions keep their lineup.', "Remove"):
                 profiles.remove(name)
                 message = f"✓ Removed {name}"
-        except CharmerError as exc:
+        except (CharmerError, OSError) as exc:
             message = _error(exc)
 
 
@@ -305,6 +344,10 @@ def _json_editor(doc):
         return edited
 
 
+def _preference(ref):
+    return ", then ".join(ref) if isinstance(ref, list) else ref
+
+
 def _editor(ui, name):
     if profiles.get(name).get("seed"):
         new = _input(ui, "Copy profile", f"{name} is built in. Name the copy to edit.")
@@ -315,21 +358,18 @@ def _editor(ui, name):
     cat = catalog.load()
     original = profiles.get(name, cat)
     doc = deepcopy(original)
-    options = {"explore": ["native", "replace", "off"], "plan": ["native", "off"],
-               "general_purpose": ["on", "off"], "workflows": ["native", "off"],
-               "compact_percent": [None, *range(60, 96)]}
+    options = {**profiles.OPTIONS, "compact_percent": (None, *range(60, 96))}
     labels = ["Explore", "Plan", "General-purpose agents", "Workflows", "Compact at"]
     slots = ["lead", *ROLES]
     index, message = 0, ""
     while True:
         try:
             result = profiles.evaluate(doc, cat, creds.connected(cat))
-            notes, values = result.notes, result.options
+            notes, values = _notes(result), result.options
         except CharmerError as exc:
             notes, values = [_error(exc)], doc
-        refs = {"lead": doc["lead"], **doc.get("agents", {})}
-        rows = [(role.removeprefix("cm-").capitalize(), ", ".join(ref) if isinstance(ref, list) else ref)
-                for role in slots for ref in [refs.get(role, "not bound")]]
+        refs = {"lead": doc.get("lead", ""), **doc.get("agents", {})}
+        rows = [(role.removeprefix("cm-"), _preference(refs.get(role, "not bound"))) for role in slots]
         rows.extend((label, str(values.get(field) or "default")) for label, field in zip(labels, options))
         rows.extend(("!", note) for note in notes)
         items = tui.List(rows, index=index)
@@ -365,7 +405,7 @@ def _editor(ui, name):
         except KeyboardInterrupt:
             if doc == original or tui.confirm("Discard changes", f"Discard changes to {name}?", "Discard"):
                 raise
-        except CharmerError as exc:
+        except (CharmerError, OSError) as exc:
             message = _error(exc)
 
 
@@ -400,8 +440,11 @@ def _next_lineup(ui, rec):
     if pick is None:
         return ""
     if pick == len(names):
-        role = _choice("Choose an agent", ROLES)
-        if not role or (ref := _picker(ui, role, role)) is None:
+        label = _choice("Choose an agent", [role.removeprefix("cm-") for role in ROLES])
+        if not label:
+            return ""
+        role = "cm-" + label
+        if (ref := _picker(ui, role, label)) is None:
             return ""
     with records.lock(rec["id"]):
         current = records.load(rec["id"])
@@ -427,9 +470,11 @@ def sessions(ui=None):
     while True:
         data = [r for r in records.every() if not here or r["cwd"] == str(Path.cwd())]
         rows = [("●" if records.running(r) else "○", r["title"] or r["id"][:8],
-                 r["profile"] or r["lineup"]["lead"], r["cwd"], r["last_used"][:16].replace("T", " ")) for r in data]
+                 r["profile"] or _preference(r["lineup"]["lead"]), r["cwd"], r["last_used"][:16].replace("T", " "))
+                for r in data]
         if ui is None:
-            pick = tui.choose("Resume a session", ["  ".join(map(str, row)) for row in rows])
+            pick = tui.choose("Resume a session", ["  ".join(row) for row in rows],
+                              "No sessions yet. Start one with charmer.")
             return _resume(ui, data[pick], "resume") if pick is not None else None
         empty = "No sessions yet. Esc goes back; Enter on the card starts one."
         items = tui.List(rows, ("", "Session", "Profile or lead", "Folder", "Last used"), empty, index)
@@ -462,19 +507,39 @@ def sessions(ui=None):
                 message = _next_lineup(ui, rec)
             elif key == "v":
                 cat = catalog.load()
-                details = [f"ID: {rec['id']}", f"Claude Code: {rec['runtime_id']}", rec["cwd"], "Next resume:"]
+                details = [f"Session ID: {rec['id']}", f"Claude Code session ID: {rec['runtime_id']}",
+                           f"Folder: {rec['cwd']}", "Next resume:"]
                 try:
                     details.extend(_lineup(profiles.for_record(rec, cat, creds.connected(cat)), cat))
                 except CharmerError as exc:
                     details.append(_error(exc))
                 tui.Dialog(title, "\n".join(details)).run(ui)
-        except CharmerError as exc:
+        except (CharmerError, OSError) as exc:
             message = _error(exc)
 
 
 def _invalid(form, label, text):
     form.index = list(form.fields).index(label)
     form.errors = {label: text}
+
+
+def _key_name(provider):
+    return provider.upper().replace("-", "_") + "_API_KEY" if provider else ""
+
+
+class _ProviderForm(tui.Form):
+    hints = {"Kind": "API the server understands. Press Space to switch.",
+             "Family": "Model family, used to choose an independent reviewer.",
+             "Key name": "Name in the key file, not the API key itself."}
+
+    def handle(self, key):
+        field = self.fields.get("ID")
+        before = field.value if field else ""
+        handled = super().handle(key)
+        # Follow edits to the ID until the user supplies their own key name.
+        if field and before != field.value and self.fields["Key name"].value == _key_name(before):
+            self.fields["Key name"] = tui.TextInput(_key_name(field.value))
+        return handled
 
 
 def _provider_form(ui, cat, existing=None):
@@ -490,8 +555,9 @@ def _provider_form(ui, cat, existing=None):
     fields = {} if existing else {"ID": provider}
     fields.update({"Name": source.get("name", ""), "Kind": source.get("kind", "openai"),
                    "URL": source.get("base_url", ""), "Family": source.get("family", "unknown"),
-                   "Use key": "yes" if source.get("key_name") else "no", "Key name": source.get("key_name", ""), "Key": ""})
-    form = tui.Form(fields, masked={"Key"}, choices={"Kind": ["openai", "anthropic"], "Use key": ["yes", "no"]})
+                   "Use key": "yes" if source.get("key_name") else "no",
+                   "Key name": source.get("key_name", _key_name(provider)), "Key": ""})
+    form = _ProviderForm(fields, masked={"Key"}, choices={"Kind": ["openai", "anthropic"], "Use key": ["yes", "no"]})
     while ui.show("Edit provider" if existing else "New provider", form, {}) == "Ctrl-S":
         v = form.values
         provider = v.get("ID", existing)
@@ -532,10 +598,8 @@ def _connect(ui, provider):
     if provider.get("via") == "account":
         pool = creds._POOLS[provider["kind"]]
         if not creds.consent_current(pool):
-            account = "chatgpt" if pool == "codex" else pool
-            consent = util.read_json(scope.DATA / "texts.json")["consent"][account]
-            text = "\n\n".join(p.replace("\n", " ") for p in consent["text"].split("\n\n"))
-            if not tui.confirm(consent["title"], text, "I agree"):
+            consent = creds.consent(pool)
+            if not tui.confirm(consent["title"], consent["text"], "I agree"):
                 return ""
             creds.record_consent(pool)
         with tui.suspended():
@@ -548,6 +612,28 @@ def _connect(ui, provider):
         creds.set_key(provider["key_name"], value)
     daily = "on" if catalog.config()["settings"]["auto_refresh"] else "off"
     return f"✓ Connected. Daily checks for new models are {daily} in Settings."
+
+
+def _listing_error(code):
+    if code == "unreachable":
+        return "could not be reached"
+    return f"could not be read (HTTP {code})"
+
+
+def _refresh(cat):
+    def progress(provider, index, total):
+        tui.status(f"Checking {provider}, {index} of {total}")
+
+    tui.status("Checking for updates")
+    state = discover.refresh(force=True, progress=progress)
+    failures = []
+    for pid, code in state["errors"].items():
+        if pid in ("release", "catalog"):
+            failures.append("! " + code)
+        else:
+            fix = profiles.disconnected(cat, pid).fix if code in ("401", "403") else "u to retry"
+            failures.append(f"! {pid} {_listing_error(code)} · {fix}")
+    return "\n".join(failures) or "✓ Checked for new models."
 
 
 def _provider_action(ui, key, cat, pid, mode, error):
@@ -591,18 +677,28 @@ def _provider_action(ui, key, cat, pid, mode, error):
     if key == "t":
         if not mode:
             raise profiles.disconnected(cat, pid)
+        listing = p.get("listing")
+        authenticated = listing["auth"] if listing else own and "key_name" in p
+        if not authenticated and mode != "keyless":
+            saved = "signed in" if mode == "account" else "key set"
+            reason = "its model list does not use the key" if listing else "it has no model list"
+            return f"! {name}: {saved}; not checked ({reason})"
         tui.status(f"Checking {name}")
         try:
             count = len(discover.listing(pid, cat))
         except (KeyError, ValueError, TypeError):
             raise CharmerError(f"could not read the model list for {name}", "check the endpoint and key") from None
-        return f"✓ {name}: connected, {count} model{'s' if count != 1 else ''} listed"
+        listed = f"{count} model{'s' if count != 1 else ''} listed"
+        if mode == "keyless":
+            return f"✓ {name}: reachable, {listed} (no key needed)"
+        return f"✓ {name}: connected, {listed}"
     if not mode and "via" not in p or key == "e" and p.get("via") != "account":
         return _connect(ui, p)
     buttons = ["Close", "Add model" if mode else "Connect"]
     if "via" in p:
         buttons.append("Use an API key instead" if p["via"] == "account" else "Use the account instead")
-    body = "\n".join(filter(None, [pid, mode or "Not connected", p.get("base_url"), p.get("notes"), error]))
+    status = "no key needed" if mode == "keyless" else mode or "Not connected"
+    body = "\n".join(filter(None, [pid, status, p.get("base_url"), p.get("notes"), error]))
     choice = tui.Dialog(name, body, buttons, focus=0 if mode else 1).run(ui)
     if choice == "Add model":
         return _model_form(ui, cat, pid)
@@ -630,7 +726,7 @@ def _model_form(ui, cat, pid, found=None, existing=None):
     fields = {"Name": model["name"], "Context": str(model["context"]), "Efforts": ", ".join(model["efforts"]),
               "Default effort": model["default_effort"] or "", "Can lead": "yes" if model["lead"] else "no"}
     if not existing:
-        fields = {"Key": key, **fields}
+        fields = {"Short name": key, **fields}
         details = "\n".join([f"{pid} · {found.id}", *(f"{k}: {v}" for k, v in fields.items())])
         action = tui.Dialog("Add model", details, ("Cancel", "Edit", "Add"), focus=2).run(ui)
         if action == "Add":
@@ -643,15 +739,18 @@ def _model_form(ui, cat, pid, found=None, existing=None):
         try:
             changes = dict(name=v["Name"], context=int(v["Context"]), efforts=v["Efforts"].replace(",", " ").split(),
                            default_effort=v["Default effort"] or None, lead=v["Can lead"] == "yes")
-            catalog.check_model(dict(model, key=v.get("Key", key), **changes))
+            catalog.check_model(dict(model, key=v.get("Short name", key), **changes))
         except ValueError:
             _invalid(form, "Context", "Enter a number of tokens.")
             continue
         except CharmerError as exc:
-            _invalid(form, next((k for k in fields if k.lower() in exc.message), "Name"), exc.message)
+            labels = {"model key": "Short name", "context": "Context", "default effort": "Default effort",
+                      "effort": "Efforts"}
+            label = next((label for hint, label in labels.items() if hint in exc.message), "Name")
+            _invalid(form, label, exc.message)
             continue
         if not existing:
-            return "✓ Added " + discover.add(pid, found.id, key=v["Key"], **changes)
+            return "✓ Added " + discover.add(pid, found.id, key=v["Short name"], **changes)
         with catalog.edit_config() as config:
             config["models"][key].update(changes)
         gateway.apply()
@@ -663,10 +762,11 @@ def _providers(ui):
     index, message = 0, ""
     keys = {"Enter": "connect or view", "e": "edit", "x": "remove", "t": "test", "n": "new", "u": "refresh"}
     while True:
-        cat, state = catalog.load(), discover._state()
+        cat, state = catalog.load(), discover.saved()
         connected, news = creds.connected(cat), discover.news()
         rows, entries = [], []
-        errors = state.get("errors", {})
+        errors = {pid: _listing_error(code) for pid, code in state.get("errors", {}).items()
+                  if pid not in ("release", "catalog")}
         for pid, provider in cat.providers.items():
             mode = connected.get(pid, "disabled" if provider["disabled"] else "not connected")
             rows.append((provider["name"], "no key needed" if mode == "keyless" else mode, errors.get(pid, "")))
@@ -691,9 +791,7 @@ def _providers(ui):
             if key == "Esc":
                 return
             if key == "u":
-                tui.status("Checking providers")
-                discover.refresh(force=True)
-                message = "✓ Checked for new models."
+                message = _refresh(cat)
             elif items.selected is not None:
                 index = items.selected
                 pid, model = entries[index]
@@ -717,14 +815,16 @@ def _providers(ui):
                         del config["models"][model]
                     gateway.apply()
                     message = f"✓ Removed {model}"
-        except CharmerError as exc:
+        except (CharmerError, OSError) as exc:
             message = _error(exc)
 
 
 def _gateway(ui):
     status = gateway.status()
     action = "Stop" if status["pid"] else "Start"
-    body = "\n".join(f"{name.replace('_', ' ').capitalize()}: {value}" for name, value in status.items() if value is not None)
+    labels = {"state": "Status", "pid": "Process ID", "endpoint": "Address", "version": "Version",
+              "restart_pending": "Restart needed"}
+    body = "\n".join(f"{label}: {status[key]}" for key, label in labels.items() if status.get(key) is not None)
     choice = tui.Dialog("Gateway", body, ("Close", action, "Restart", "Show log")).run(ui)
     if choice == "Show log":
         tui.Dialog("Gateway log", gateway.logs(100) or "No log yet.").run(ui)

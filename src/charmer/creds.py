@@ -96,15 +96,15 @@ def delete_key(name):
     _edit_key(name, None)
 
 
-def consent_text(pool):
+def consent(pool):
+    """The id, title and text a person confirms before signing in to this account."""
     texts = util.read_json(Path(__file__).with_name("data") / "texts.json")["consent"]
-    entry = texts["chatgpt" if pool == "codex" else pool]
-    return entry["id"], entry["text"]
+    return texts["chatgpt" if pool == "codex" else pool]
 
 
 def _consent(pool):
-    text_id, text = consent_text(pool)
-    return {"id": text_id, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+    entry = consent(pool)
+    return {"id": entry["id"], "sha256": hashlib.sha256(entry["text"].encode()).hexdigest()}
 
 
 def consent_current(pool):
@@ -147,14 +147,10 @@ def sign_in(pool, no_browser=False):
     if not consent_current(pool):
         raise CharmerError("personal use has not been confirmed", "review the terms in Providers and models")
     require_human()
-    cwd = util.private_dir(gateway.workdir())
-    if (cwd / ".env").exists():
-        raise CharmerError("the gateway would load a .env file", f"move .env out of {util.clean(cwd)}")
-    util.private_dir(util.data_dir() / "auth")
+    argv = gateway.login_argv(pool, no_browser)
     gateway.apply()
     before = _records(pool)
-    argv = gateway.login_argv(pool, no_browser)
-    code = subprocess.run(argv, cwd=cwd, env=gateway.child_env()).returncode
+    code = subprocess.run(argv, cwd=gateway.workdir(), env=gateway.child_env()).returncode
     if code == 13:
         raise CharmerError("the sign-in port is busy", "finish any other sign-in and try again")
     if code in (130, -signal.SIGINT):

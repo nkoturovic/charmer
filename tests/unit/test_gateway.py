@@ -315,13 +315,29 @@ class GatewayTest(unittest.TestCase):
         util.processes.return_value = [self.old]
         with self.assertRaisesRegex(CharmerError, "older sessions"):
             gateway.token()
-        self.importer.takeover.assert_called_once_with(False)
+        self.importer.takeover.assert_called_once_with(False, yes=False)
         self.popen.assert_not_called()
         self.importer.takeover.return_value = True
         gateway.ensure(interactive=True)
-        self.importer.takeover.assert_called_with(True)
+        self.importer.takeover.assert_called_with(True, yes=False)
         self.kill.assert_not_called()
         self.popen.assert_called_once()
+
+    def test_yes_answers_takeover_for_start_stop_and_restart(self):
+        def takeover(interactive, yes):
+            util.processes.return_value = []
+            return yes
+
+        self.importer.takeover.side_effect = takeover
+        self.enterContext(patch.object(gateway.sys.stdin, "isatty", return_value=False))
+        with patch.object(gateway, "_start") as start:
+            for action in (gateway.ensure, gateway.stop, gateway.restart):
+                util.processes.return_value = [self.old]
+                self.importer.takeover.reset_mock()
+                action(yes=True)
+                self.importer.takeover.assert_called_once_with(False, yes=True)
+        self.assertEqual(start.call_count, 2)
+        self.kill.assert_not_called()
 
     def test_detached_start_local_registry_readiness_and_log_rotation(self):
         log = util.private_dir(gateway.workdir()) / "gateway.log"
@@ -507,14 +523,18 @@ class GatewayTest(unittest.TestCase):
         self.assertTrue(gateway.served())
         with patch.object(gateway, "stop"), patch.object(gateway, "ensure") as ensure:
             before = gateway.token_path().read_bytes()
-            gateway.restart()
+            gateway.restart(yes=True)
             self.assertTrue(gateway.token_path().read_bytes() == before)
-            ensure.assert_called_once()
+            ensure.assert_called_once_with(yes=True)
 
     def test_stop_has_a_deadline(self):
         util.processes.return_value = [self.current]
-        with self.assertRaisesRegex(CharmerError, "30 seconds"):
-            gateway.stop()
+        proc = gateway.find()
+        with patch.object(gateway, "terminate", wraps=gateway.terminate) as terminate:
+            with self.assertRaisesRegex(CharmerError, "30 seconds"):
+                gateway.stop()
+            terminate.assert_called_once_with(proc)
+        self.kill.assert_called_once_with(proc.pid, signal.SIGTERM)
         self.assertAlmostEqual(self.clock - 1000, 30, delta=0.11)
 
     def test_login_and_foreground_argv_and_clean_environment(self):
@@ -532,6 +552,17 @@ class GatewayTest(unittest.TestCase):
                 self.assertTrue(gateway.config_path().exists())
                 chdir.assert_called_once_with(gateway.workdir())
                 execute.assert_called_once_with(str(self.exe), self.argv, gateway.child_env())
+
+    def test_login_rejects_dotenv_before_creating_auth_folder(self):
+        folder = util.private_dir(util.state_dir() / "gateway\x1b")
+        (folder / ".env").touch()
+        with patch.object(gateway, "workdir", return_value=folder), self.assertRaisesRegex(CharmerError, r"\.env") as error:
+            gateway.login_argv("codex")
+        self.assertNotIn("\x1b", error.exception.fix)
+        self.assertFalse((util.data_dir() / "auth").exists())
+        gateway.login_argv("codex")
+        self.assertTrue(gateway.workdir().is_dir())
+        self.assertTrue((util.data_dir() / "auth").is_dir())
 
     def test_dotenv_and_windows_drive_block_start(self):
         (util.private_dir(gateway.workdir()) / ".env").touch()

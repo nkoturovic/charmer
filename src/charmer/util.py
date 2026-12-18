@@ -67,7 +67,6 @@ def private_dir(path):
 
 
 def write_private(path, data):
-    """Replace a file atomically with mode 0600 (temp file, fsync, rename)."""
     path = Path(path)
     private_dir(path.parent)
     if isinstance(data, str):
@@ -116,7 +115,6 @@ def write_json(path, obj, compact=False):
 
 @contextlib.contextmanager
 def lock(path, wait=10.0):
-    """Hold an exclusive flock on `path` (created 0600) for the duration of the block."""
     path = Path(path)
     private_dir(path.parent)
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)

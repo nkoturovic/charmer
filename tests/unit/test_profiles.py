@@ -52,6 +52,19 @@ class ProfilesTest(unittest.TestCase):
         self.assertEqual((direct.options["explore"], direct.options["general_purpose"]), ("native", "on"))
         self.assertFalse(direct.agents)
 
+    def test_picking_the_profile_lead_keeps_its_effort_on_resume(self):
+        for provider, key in (("anthropic", "opus"), ("openai", "astra")):
+            saved = catalog.alias(catalog.selector(self.cat, key)).upper()
+            rec = {"profile": "balanced", "lead": saved, "no_subagents": False}
+            with self.subTest(key=key):
+                lineup = profiles.for_record(rec, self.cat, {provider})
+                self.assertEqual((lineup.lead.key, lineup.lead.effort), (key, "ultracode"))
+
+    def test_picking_another_lead_still_works_when_the_original_is_disconnected(self):
+        rec = {"profile": "claude", "lead": "charmer-sol-xhigh[1m]", "no_subagents": False}
+        lineup = profiles.for_record(rec, self.cat, {"openai"})
+        self.assertEqual((lineup.lead.key, lineup.lead.effort), ("sol", "xhigh"))
+
     def test_rejected_choices(self):
         cases = [({}, "needs a model"), ({"lead": "absent"}, "unknown model"), ({"lead": "haiku"}, "cannot lead"),
                  ({"lead": "sol:no"}, "does not offer"), ({"lead": "opus"}, "not connected"),
