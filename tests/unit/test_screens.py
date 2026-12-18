@@ -41,6 +41,70 @@ class Screens(unittest.TestCase):
         perform.assert_not_called()
         trust.assert_not_called()
 
+    def test_openai_card_keeps_state_and_signals_hidden_notes(self):
+        self.verify.side_effect = util.CharmerError("Missing client")
+        with patch.object(creds, "connected", return_value={"openai": "account"}):
+            self.play(curses.KEY_END, (40, 120), "q")
+        small, end, large = self.win.frames
+        state = f"✗ Claude Code {claude.pin().version} is not installed yet · Enter gets it"
+        self.assertEqual(small[-2], state)
+        self.assertEqual(end[-2], state)
+        self.assertIn("balanced · profile 1 of 7", small[0])
+        self.assertIn("No agent: designer (the lead does this work)", small)
+        for note in ("Same-family review (openai)", "Claude Code will ask once to trust"):
+            self.assertTrue(note in "\n".join(small) or "↓ more · ↑↓ scroll" in small)
+            self.assertIn(note, "\n".join(end))
+        text = " ".join(large)
+        self.assertNotIn("cm-", text)
+        self.assertEqual(text.lower().count("same-family review"), 1)
+        self.assertIn("implementer-light checks itself (high stakes: reviewer-strong)", text)
+        self.assertIn("implementer → reviewer (high stakes: reviewer-strong)", text)
+        self.assertIn("implementer-strong, lead → reviewer-strong", text)
+        for key in ("d direct", "h doctor", "o settings", "? help"):
+            self.assertIn(key, large[-1])
+
+    def test_more_notes_scroll_without_moving_the_launch_state(self):
+        moved = {f"model-{i}": ["old", "new"] for i in range(8)}
+        util.write_json(util.state_dir() / "refresh.json", {"moved": moved})
+        with patch.object(creds, "connected", return_value={"openai": "account"}):
+            self.play(curses.KEY_END, "q")
+        first, last = self.win.frames
+        self.assertEqual(first[-3], "↓ more · ↑↓ scroll")
+        self.assertEqual(last[-3], "model-7 is now new (was old)")
+        self.assertEqual(first[-2], last[-2])
+        self.assertEqual(last[-2], "! Attention")
+        self.assertNotIn("moved", discover._state())
+
+    def test_card_only_sends_disconnected_profiles_to_providers(self):
+        with catalog.edit_config() as doc:
+            doc["profiles"]["broken"] = {"lead": "removed"}
+        self.play(curses.KEY_LEFT, "\nqq")
+        self.assertIn("unknown model: removed · e edits this profile", self.win.frames[1][-2])
+        self.assertIn("Edit broken", self.win.frames[2][0])
+        with patch.object(creds, "connected", return_value={}):
+            self.play("q")
+        self.assertIn("No provider is connected · c opens Providers", self.win.frames[-1][-2])
+
+    def test_action_file_errors_leave_the_current_screen_open(self):
+        profiles.copy("balanced", "mine")
+        profiles.set_default("mine")
+        sessions.save(sessions.new(Path.cwd(), profile="mine"))
+        for module, action, keys, title in (
+            (screens, "_settings", "oq", "mine · profile"),
+            (profiles, "set_default", "p qq", "Profiles"),
+            (profiles, "save", "e\x13qq", "Edit mine"),
+            (sessions, "forget", "sxyqq", "Sessions"),
+            (discover, "listing", "c/mistral\ntqq", "Providers and models"),
+        ):
+            failure = OSError(13, "Permission denied", "file\x1bname")
+            with self.subTest(action=action), patch.object(module, action, side_effect=failure):
+                self.win.frames.clear()
+                self.assertIsNone(self.play(keys))
+                frame = next(f for f in self.win.frames if f[-2] == "✗ Permission denied: filename")
+                self.assertIn(title, frame[0])
+                if action == "_settings":
+                    self.assertEqual(frame[-3], "! Attention")
+
     def test_missing_client_precedes_provider_connection(self):
         self.verify.side_effect = util.CharmerError("Get a copy.")
         with patch.object(claude, "_local", return_value=[]), patch.object(claude, "ensure") as ensure:
@@ -96,6 +160,18 @@ class Screens(unittest.TestCase):
         self.play("sxyqq")
         self.assertFalse(sessions.every())
 
+    def test_session_preferences_details_and_role_names(self):
+        rec = sessions.new(Path.cwd(), lineup={"lead": ["opus", "astra"]})
+        sessions.save(rec)
+        self.play("sv\x1be", curses.KEY_END, "\nqqq")
+        self.assertIn("opus, then astra", "\n".join(self.win.frames[1]))
+        details = "\n".join(self.win.frames[2])
+        self.assertIn(f"Claude Code session ID: {rec['runtime_id']}", details)
+        self.assertIn("Folder: ", details)
+        roles = "\n".join(next(f for f in self.win.frames if "Choose an agent" in f[0]))
+        self.assertIn("implementer-light", roles)
+        self.assertNotIn("cm-", roles)
+
     def test_unavailable_lead_offers_ready_profiles_without_writing(self):
         rec = sessions.new(Path.cwd(), lineup={"lead": "removed"})
         sessions.save(rec)
@@ -103,6 +179,17 @@ class Screens(unittest.TestCase):
         self.assertEqual(target.action, "resume")
         self.assertEqual(target.session["profile"], "balanced")
         self.assertEqual(sessions.load(rec["id"]), rec)
+
+    def test_user_wording_and_unwrapped_consent_paragraphs(self):
+        data = Path(screens.__file__).parent / "data"
+        prompt = (data / "prompts/cm-lead.md").read_text()
+        self.assertNotIn("operator", prompt)
+        for account, consent in util.read_json(data / "texts.json")["consent"].items():
+            self.assertEqual(consent["id"], f"{account}-account-personal-use/3")
+            paragraphs = consent["text"].split("\n\n")
+            self.assertGreater(len(paragraphs), 1)
+            for paragraph in paragraphs:
+                self.assertNotIn("\n", paragraph)
 
     def test_consent_decline_does_not_sign_in_or_record(self):
         with patch.object(creds, "require_human") as guard, patch.object(creds, "sign_in") as signin:
@@ -123,25 +210,98 @@ class Screens(unittest.TestCase):
                   "/Local\n\n\t\nsmall\n\nqq")
         self.assertEqual(catalog.load().models["small"]["provider"], "lab")
         self.assertTrue(any("URL cannot" in "".join(f) for f in self.win.frames))
+        form = "\n".join(next(f for f in self.win.frames if "LAB_API_KEY" in "".join(f)))
+        for hint in ("API the server understands", "independent reviewer", "Name in the key file"):
+            self.assertIn(hint, form)
         self.apply.assert_called()
+
+    def test_own_endpoint_key_name_tracks_id_until_edited(self):
+        self.play("cn", curses.KEY_END, "\nmy-lab\t\t\t\t\t\t_2", *([curses.KEY_BTAB] * 6), "x\x1bqq")
+        form = "\n".join(self.win.frames[-3])
+        self.assertIn("my-labx", form)
+        self.assertIn("MY_LAB_API_KEY_2", form)
+
+    def test_add_model_short_name_and_efforts_error(self):
+        found = discover.Found("mistral", "future", "Future", 300000, ["ultracode"])
+        self.win.feed(curses.KEY_LEFT, "\n\x13\x1b")
+        screens._model_form(self.ui, catalog.load(), "mistral", found)
+        self.assertIn("Short name: future", "\n".join(self.win.frames[0]))
+        form = self.win.frames[-1]
+        self.assertTrue(form[2].startswith("Short name"))
+        self.assertTrue(form[8].startswith("Efforts"))
+        self.assertIn("! list the model's effort names", form[9])
 
     def test_refresh_test_and_add_detected_model(self):
         found = discover.Found("mistral", "future", "Future", 300000, ["high"])
-        with patch.object(discover, "news", return_value=[found]), patch.object(discover, "refresh") as refresh:
-            with patch.object(discover, "listing", return_value=[found]) as listing:
-                self.play("cu/mistral\ntj\n\nqq")
-        refresh.assert_called_once_with(force=True)
+        with patch.object(discover, "news", return_value=[found]):
+            with patch.object(discover, "refresh", return_value={"errors": {}}) as refresh:
+                with patch.object(discover, "listing", return_value=[found]) as listing:
+                    self.play("cu/mistral\ntj\n\nqq")
+        self.assertTrue(refresh.call_args.kwargs["force"])
+        self.assertIn("✓ Checked for new models.", self.win.writes)
         self.assertEqual(listing.call_args.args[0], "mistral")
         self.assertEqual(catalog.load().models["future"]["context"], 300000)
-        self.assertTrue(any("1 model listed" in "".join(f) for f in self.win.frames))
+        self.assertIn("✓ Mistral AI: connected, 1 model listed", self.win.writes)
+
+    def test_refresh_progress_and_failures(self):
+        state = {}
+
+        def refresh(*, force, progress):
+            self.assertTrue(force)
+            progress("mistral", 2, 4)
+            state["errors"] = {"kimi": "401"}
+            return state
+
+        with patch.object(discover, "_state", return_value=state), patch.object(discover, "refresh", refresh):
+            self.play("cuqq")
+        self.assertIn("Checking mistral, 2 of 4 · Ctrl-C cancels", self.win.writes)
+        row = self.win.frames[-2]
+        self.assertIn("! kimi could not be read (HTTP 401) · charmer providers set-key kimi", row[-2])
+        self.assertIn("could not be read (HTTP 401)", next(line for line in row if "Kimi" in line))
+        self.assertNotIn("✓ Checked for new models.", self.win.writes)
+
+    def test_multiple_refresh_failures_keep_update_sentences_and_give_fixes(self):
+        errors = {"openai": "403", "kimi": "404", "mistral": "unreachable", "catalog": "could not check catalog"}
+        with patch.object(discover, "refresh", return_value={"errors": errors}):
+            self.play("cu\nqq")
+        dialog = next(f for f in self.win.frames if "[ Close ]" in "".join(f))
+        report = " ".join(line.strip(" │") for line in dialog)
+        for text in ("HTTP 403", "charmer providers sign-in chatgpt", "HTTP 404", "u to retry",
+                     "mistral could not be reached", "could not check catalog"):
+            self.assertIn(text, report)
+
+    def test_provider_test_distinguishes_credentials_from_reachability(self):
+        with catalog.edit_config() as config:
+            config["providers"] = {
+                "local": dict(name="Local", kind="openai", base_url="http://localhost:19420/v1"),
+                "remote": dict(name="Remote", kind="openai", base_url="https://example.com", key_name="MY_KEY"),
+            }
+        cat = catalog.load()
+        with patch.object(discover, "listing", return_value=[]) as listing:
+            for pid, mode, text in (("openai", "account", "signed in; not checked (it has no model list)"),
+                                    ("qwen", "key", "key set; not checked (it has no model list)"),
+                                    ("openrouter", "key", "key set; not checked (its model list does not use the key)")):
+                result = screens._provider_action(self.ui, "t", cat, pid, mode, None)
+                self.assertIn(text, result)
+            listing.assert_not_called()
+            result = screens._provider_action(self.ui, "t", cat, "local", "keyless", None)
+            self.assertEqual(result, "✓ Local: reachable, 0 models listed (no key needed)")
+            listing.assert_called_once_with("local", cat)
+            result = screens._provider_action(self.ui, "t", cat, "remote", "key", None)
+            self.assertEqual(result, "✓ Remote: connected, 0 models listed")
+            listing.assert_called_with("remote", cat)
 
     def test_doctor_restart_interrupts_only_after_consent(self):
         sessions.save(sessions.new(Path.cwd(), profile="balanced"))
-        self.gateway.return_value["pid"] = 321
+        self.gateway.return_value.update(pid=321, state="running", served=0)
         with patch.object(doctor, "run", return_value=[]), patch.object(sessions, "running", return_value=True):
             with patch.object(gateway, "restart") as restart:
                 self.play("hug\t\t\n\ng\t\t\nyqq")
         restart.assert_called_once()
+        dialog = "\n".join(next(f for f in self.win.frames if "[ Show log ]" in "".join(f)))
+        self.assertIn("Status: running", dialog)
+        self.assertIn("Process ID: 321", dialog)
+        self.assertNotIn("Served:", dialog)
 
     def test_settings_retry_and_restart_notice(self):
         self.play("o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
@@ -154,5 +314,20 @@ class Screens(unittest.TestCase):
             with patch.object(sys, "stderr", io.StringIO()) as out:
                 self.assertEqual(screens.card(None).profile, "balanced")
                 self.assertEqual(screens.sessions(None).action, "resume")
-                self.assertTrue(screens.direct(None).lineup["lead"])
+                lead = screens.direct(None).lineup["lead"]
         self.assertIn("Launch balanced? [Y/n]", out.getvalue())
+        self.assertIn("Resume a session\n1. ", out.getvalue())
+        self.assertIn(f"Direct\n1. {lead} · ", out.getvalue())
+
+    def test_line_screens_cancel_on_eof_and_explain_empty_lists(self):
+        with patch.object(tui, "_ui", None), patch.object(sys, "stdin", io.StringIO()):
+            with patch.object(sys, "stderr", io.StringIO()) as out:
+                self.assertIsNone(screens.sessions(None))
+                with patch.object(creds, "connected", return_value={}):
+                    self.assertIsNone(screens.direct(None))
+                self.assertIn("No sessions yet.", out.getvalue())
+                self.assertIn("No models are available.", out.getvalue())
+                self.assertNotIn("Number", out.getvalue())
+                sessions.save(sessions.new(Path.cwd(), profile="balanced"))
+                for screen in (screens.card, screens.sessions, screens.direct):
+                    self.assertIsNone(screen(None))
