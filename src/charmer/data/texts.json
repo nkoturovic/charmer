@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "consent": {
+  "claude": {
+   "id": "claude-account-personal-use/3",
+   "title": "Claude account: personal use",
+   "text": "Sign in with your Claude account (Pro or Max) for your own, personal use.\n\ncharmer is an independent tool, not affiliated with Anthropic. Anthropic's terms say third\nparties may not \"offer Claude.ai login into their own applications\", \"route requests through\nFree, Pro, or Max plan credentials on behalf of their users\", or \"collect, store, or\nintermediate Claude.ai credentials or session tokens\". Signing in here stores your own\naccount's tokens on this computer for your own sessions only. An Anthropic API key is the\nsupported alternative.\n\nThis sign-in is separate from your Claude Code login, which stays untouched.\nChoose \"I agree\" to confirm this is your own account, for your own use."
+  },
+  "chatgpt": {
+   "id": "chatgpt-account-personal-use/3",
+   "title": "ChatGPT account: personal use",
+   "text": "Sign in with your ChatGPT account for your own, personal use.\n\ncharmer is an independent tool, not affiliated with OpenAI. This sign-in stores your own\naccount's tokens on this computer for your own sessions only; your plan's limits apply. OpenAI\nhas not published terms for this use.\n\nThis sign-in is separate from any other ChatGPT or Codex login on this computer, which stays\nuntouched.\nChoose \"I agree\" to confirm this is your own account, for your own use."
+  }
+ },
+ "lineup_rules": [
+  "Trust the lineup with the highest lineup_generation; this one is generation {generation}.",
+  "After a lineup change, run `/reload-plugins` before spawning: until then new spawns keep the previous bindings. Running agents keep their model.",
+  "Never SendMessage-continue an agent spawned under an earlier lineup_generation: spawn it fresh with a self-contained brief.",
+  "`/model`: press `s` (this session only). Enter saves the model into the user's global settings, which plain `claude` then inherits."
+ ]
+}

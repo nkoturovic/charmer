@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "charmer"
+dynamic = ["version"]
+description = "Launch Claude Code with a lead and agents on the models you choose"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+charmer = "charmer.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.package-data]
+charmer = ["data/*.json", "data/*/*.json", "data/prompts/*.md", "data/release-trust/allowed_signers"]
+
+[tool.setuptools.dynamic]
+version = { attr = "charmer.__version__" }

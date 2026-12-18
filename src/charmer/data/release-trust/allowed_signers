@@ -1,0 +1,3 @@
+# The key that signs charmer releases (namespace charmer-release) and catalog updates
+# (namespace charmer-catalog), in ssh-keygen's allowed-signers format.
+release@charmer namespaces="charmer-release,charmer-catalog" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmVeafPpudkejVTvnbP7S31hPCGEsXK6HrAilRzRZai

@@ -1,7 +1,5 @@
 __pycache__/
 *.pyc
-/result
-/result-*
 .claude/
 # A safety net, not a place for credentials: keep keys outside the checkout
 # (the tree's credential check scans ignored files too and fails on them).
