@@ -366,6 +366,9 @@ class Dialog:
         width = min(cols - 8, 70)
         height = min(rows - 6, len(self.body.lines(width)) + 1 + bool(self.field))
         y, x = (rows - height) // 2, (cols - width) // 2
+        # Clear the backing rows so fragments of the parent don't touch either border.
+        for row in range(y - 1, y + height + 1):
+            put(win, row, 0, " " * cols)
         put(win, y - 1, x - 2, "┌" + "─" * (width + 2) + "┐")
         put(win, y - 1, x - 1, f" {_clip(_text(self.title), width)} ", curses.A_BOLD)
         for i in range(height):
