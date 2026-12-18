@@ -274,7 +274,9 @@ def rollback(confirm):
         if legacy:
             from charmer import gateway
             _idle()
-            gateway.stop()
+            running = gateway.find()
+            if running and running.kind == "ours":  # charmer 2's own gateway keeps serving the version we return to
+                gateway.terminate(running)
         _switch(root, current, previous)
         if legacy:
             imported = util.read_json(util.config_dir() / "charmer.json", {}).get("imported", {})

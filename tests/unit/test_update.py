@@ -357,15 +357,23 @@ class Releases(Home):
         self.processes.return_value = [(10, os.getuid(), ["client", "--add-dir", str(scope)])]
         with self.assertRaisesRegex(CharmerError, "test-id"):
             update.rollback(lambda _: True)
-        self.gateway.stop.assert_not_called()
+        self.gateway.terminate.assert_not_called()
         self.processes.return_value = []
         util.write_json(util.config_dir() / "charmer.json", {"imported": {"unit_disabled": True}})
+        ours = self.gateway.find.return_value = mock.Mock(kind="ours")
         with mock.patch.object(update, "_unit") as unit:
             result = update.rollback(lambda _: True)
             unit.assert_called_once_with("enable")
         self.assertIn("charmer doctor --repair-all", result)
-        self.gateway.stop.assert_called_once()
+        self.gateway.terminate.assert_called_once_with(ours)
         self.assertEqual(update.installed(), ("2.6.1", TARGET, "3.0.0"))
+
+    def test_legacy_rollback_leaves_the_charmer_2_gateway_running(self):
+        self.installed("2.6.1", link="previous")
+        self.gateway.find.return_value = mock.Mock(kind="charmer2")
+        update.rollback(lambda _: True)
+        self.gateway.terminate.assert_not_called()
+        self.gateway.stop.assert_not_called()
 
 
 class Installation(Home):
