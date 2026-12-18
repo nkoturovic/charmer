@@ -1,140 +1,53 @@
-# Connect providers
+# Providers, models and profiles
 
-A provider is where a model request goes. A model **key** such as
-`mistral-flash` is just a short name. An **API key** is a secret. Never
-put an API key in a profile, a command argument or a chat message.
+Press **c** on the card, select a provider and press **Enter** to connect it.
+A saved sign-in or key doesn't guarantee model access. **t** or
+`charmer providers test ID` checks the model list, never a chat request:
 
-On the launch card press **c**. In **Providers and models**, press Enter
-on a provider to connect it or see its details. Connected providers have
-model rows underneath. The command-line view before setup is:
+- **Connected** with a count: the provider accepted the key for listing.
+- **Reachable**: a keyless server returned a list.
+- **Not checked**: the list is public or unavailable, so the test can't
+  verify the saved key or sign-in.
 
-```console
-$ charmer providers list
-anthropic Anthropic not connected
-openai OpenAI not connected
-deepseek DeepSeek not connected
-kimi Kimi not connected
-meta Meta not connected
-qwen Qwen not connected
-openrouter OpenRouter not connected
-mistral Mistral AI not connected
-```
-
-The first column is the provider ID used in commands. `account`, `key`
-and `keyless` describe how charmer connects. A saved sign-in or key can
-expire. A keyless server can be offline. A connected provider is not a
-promise that a particular model will answer.
+<!-- live-check summary -->
 
 ## Accounts
 
-Sign in only with your own account, for your own use. charmer is not a
-service for sharing a subscription. Check the provider's current terms.
-If you're unsure whether you may use an account this way, use an API
-key instead.
+Use only your own account, for personal use. charmer saves tokens locally,
+separately from Claude Code and Codex logins. Check current provider terms:
+Anthropic restricts third-party use of Claude.ai credentials. An Anthropic
+API key is the supported alternative. Don't assume a subscription covers
+third-party use or API charges.
 
-Select **Anthropic** or **OpenAI**, then **Connect**. You can also use
-`charmer providers sign-in claude` or `charmer providers sign-in chatgpt`
-in a regular terminal outside Claude Code. The account name for sign-in
-is different from the provider ID.
+- **Claude Pro or Max:** choose Anthropic or run `charmer providers sign-in claude`.
+  Follow the browser instructions. Over SSH, try `--no-browser`.
+- **ChatGPT:** choose OpenAI or run `charmer providers sign-in chatgpt`.
+  Enter the device code only on the provider's page for a sign-in you started.
 
-Before your first sign-in, and again if the text changes, charmer asks
-for your agreement. Cancel leaves you signed out. There is no `--yes`
-for this step. charmer records which text you accepted and when.
-
-### Claude account: personal use
-
-> Sign in with your Claude account (Pro or Max) for your own, personal use.
->
-> charmer is an independent tool, not affiliated with Anthropic. Anthropic's terms say third
-> parties may not "offer Claude.ai login into their own applications", "route requests through
-> Free, Pro, or Max plan credentials on behalf of their users", or "collect, store, or
-> intermediate Claude.ai credentials or session tokens". Signing in here stores your own
-> account's tokens on this computer for your own sessions only. An Anthropic API key is the
-> supported alternative.
->
-> This sign-in is separate from your Claude Code login, which stays untouched.
-> Choose "I agree" to confirm this is your own account, for your own use.
-
-Follow the browser instructions. The sign-in listens for the browser
-reply on this computer only. Over SSH or without a display, use the
-printed instructions. `--no-browser` prevents opening a browser for you.
-
-### ChatGPT account: personal use
-
-> Sign in with your ChatGPT account for your own, personal use.
->
-> charmer is an independent tool, not affiliated with OpenAI. This sign-in stores your own
-> account's tokens on this computer for your own sessions only; your plan's limits apply. OpenAI
-> has not published terms for this use.
->
-> This sign-in is separate from any other ChatGPT or Codex login on this computer, which stays
-> untouched.
-> Choose "I agree" to confirm this is your own account, for your own use.
-
-Follow the device sign-in instructions. Only enter the code on the
-provider's page for the sign-in you started. Return to the terminal and
-wait for charmer to check that an account record was saved.
-
-### Sign out
-
-Press **x** on the account provider and confirm **Sign out**, or use
-`charmer providers sign-out chatgpt` or `charmer providers sign-out claude`.
-This disconnects **all** of charmer's sign-ins for that account type.
-It doesn't sign you out of other applications or revoke access at the
-provider.
-
-charmer moves the local records out of `~/.local/share/charmer/auth/`
-into a dated `auth.signed-out.*` folder next to it. These backups still
-contain secrets. Keep them private, including after uninstalling.
+Use a terminal outside Claude Code. Read the consent prompt on first sign-in
+and whenever the terms change. Wait for charmer to confirm it saved the account.
+**x** signs out all accounts of that type and moves their records to a
+[private backup](security.md#private-files). It doesn't revoke access.
 
 ## API keys
 
-On a provider row, press Enter to connect, or **e** to change a key.
-You can instead run `charmer providers set-key mistral`, for example.
-Enter the value at the hidden prompt. `--from-file FILE` reads one key
-value, **not** a list of assignments. Setting or removing a key and
-signing in or out require terminal input and output outside Claude Code.
+Use the hidden prompt or `charmer providers set-key mistral`, for example.
+`--from-file FILE` reads **one value**, not a list. Never paste a key into a
+command, chat or profile. Setting or removing keys requires a terminal
+outside Claude Code.
 
-By default, keys go in `~/.config/charmer/secrets/provider-keys.env`.
-To use a different file, open **Settings** with **o** and set **Key
-file** to an absolute path or a path starting with `~/`. Save with
-**Ctrl-S**. This changes the file charmer uses; it doesn't move keys.
-Restart a running gateway between turns after changing files.
-
-- Use a private regular file owned by you, not a link. Use UTF-8 and
-  one `NAME=value` per line, with the names listed below. Don't repeat
-  a name. Blank lines and lines starting with `#` are fine.
-- Values can contain letters, digits and `. _ ~ + / = @ : -`, without
-  spaces. A matching pair of single or double quotes is optional. The
-  file is not a shell script. charmer doesn't expand variables.
-- Press **x** on a provider using a key to remove it, or run
-  `charmer providers rm-key mistral`. This edits the selected file,
-  including an external one. Any provider using the same key name loses
-  that key. To revoke the key, also use the provider's own controls.
-
-### Account or key
-
-Anthropic and OpenAI start in account mode. In the provider details,
-choose **Use an API key instead**, then connect with the key. To switch
-back choose **Use the account instead**. From the terminal, for example:
+Anthropic and OpenAI start in account mode. To use API billing, switch in
+provider details, then connect the key. For example:
 
 ```sh
 charmer providers use openai key
 charmer providers set-key openai
 ```
 
-`charmer providers use openai account` selects the saved account again.
-Use `anthropic` instead of `openai` for Claude. Switching doesn't delete
-either credential. The choice applies to the whole provider, including
-agents in other sessions, not just your next launch. Check billing and
-model access before switching.
+`charmer providers use openai account` switches back. Neither credential
+is deleted. This choice affects **all sessions** using that provider.
 
-## Built-in providers
-
-These are the API key endpoints and default key names for 3.0.0.
-Account sign-ins use the provider's account service instead.
-
-| ID | API base URL | Key name |
+| Provider ID | API base URL | Default key name |
 |---|---|---|
 | `anthropic` | `https://api.anthropic.com` | `PLATFORM_ANTHROPIC_API_KEY` |
 | `openai` | `https://api.openai.com/v1` | `PLATFORM_OPENAI_API_KEY` |
@@ -145,113 +58,110 @@ Account sign-ins use the provider's account service instead.
 | `openrouter` | `https://openrouter.ai/api` | `OPENROUTER_CLAUDE_API_KEY` |
 | `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` |
 
-### Differences to watch for
+To use an existing key file, press **o** and set **Key file** to an absolute
+path or `~/…`. Save with **Ctrl-S** and restart the gateway between turns.
+This selects the file, not a copy. **x** or `providers rm-key` edits it too,
+affecting every provider using that entry.
 
-- **Anthropic:** Haiku can run as an agent, not as the lead. A Claude
-  subscription and Anthropic API credit are separate.
-- **OpenAI:** `astra` requests GPT-6.3 Astra. If it isn't available to
-  your account, choose `astra-6.2` explicitly. A model on the public
-  list isn't necessarily enabled for your plan.
-- **DeepSeek:** forcing a particular tool in thinking mode can return
-  HTTP 400. Let the model choose the tool.
-- **Kimi:** use a Kimi for Coding key here, not a Moonshot platform key.
-  The gateway removes the `thinking` field. Without an effort Kimi uses
-  `max`.
-- **Meta:** the Messages endpoint doesn't offer `max` as a choice. Ember
-  and Wonder can use it when no effort is sent. Tool definitions need
-  every property listed as required.
-- **Qwen:** this is the Token Plan endpoint. It has no model list. Qwen
-  4 Max treats `medium` as `high` and `max` as `xhigh`; choose from the
-  [listed efforts](models-and-profiles.md#model-table).
-- **OpenRouter:** requests go through OpenRouter to a model provider.
-  The model behind a moving name can change. Unsupported efforts can be
-  mapped to other levels without notice.
-- **Mistral AI:** the gateway uses the OpenAI-compatible chat endpoint.
-  Choose from the levels for the particular model; Large and Flash
-  don't have the same choices.
-
-### Live checks for 3.0.0
-
-The table tracks checks with a real provider for this release. It is
-separate from local connection status, model listings and tests with a
-simulated provider. A successful check would not guarantee access on a
-different account or with another API key.
-
-| Provider | Model key | Result |
-|---|---|---|
-| Anthropic | `fable` | not yet checked live |
-| Anthropic | `opus` | not yet checked live |
-| Anthropic | `sonnet` | not yet checked live |
-| Anthropic | `haiku` | not yet checked live |
-| OpenAI | `astra` | not yet checked live |
-| OpenAI | `astra-6.2` | not yet checked live |
-| OpenAI | `sol` | not yet checked live |
-| OpenAI | `luna` | not yet checked live |
-| DeepSeek | `deepseek-flash` | not yet checked live |
-| Kimi | `kimi-code` | not yet checked live |
-| Meta | `muse` | not yet checked live |
-| Meta | `muse-spark` | not yet checked live |
-| Meta | `muse-ember` | not yet checked live |
-| Qwen | `qwen-max` | not yet checked live |
-| Qwen | `qwen-flash` | not yet checked live |
-| Mistral AI | `mistral-flash` | not yet checked live |
-| Mistral AI | `mistral-nano` | not yet checked live |
-| Mistral AI | `mistral-large` | not yet checked live |
-| OpenRouter | `or-opus` | not yet checked live |
-| OpenRouter | `or-astra` | not yet checked live |
-| OpenRouter | `or-gpt` | not yet checked live |
-| OpenRouter | `or-gemini` | not yet checked live |
-| OpenRouter | `or-gemini-carbon` | not yet checked live |
-| OpenRouter | `or-gemini-neon` | not yet checked live |
-| OpenRouter | `or-grok` | not yet checked live |
-| OpenRouter | `or-kimi` | not yet checked live |
-| OpenRouter | `or-deepseek` | not yet checked live |
+Use a private UTF-8 file, one `NAME=value` per line, no duplicates. Blank
+lines and `#` comments are fine. Values allow letters, digits and `._~+/=@:-`
+with optional matching quotes. There's no shell expansion.
 
 ## Your own server
 
-On a **provider** row press **n**. A preset fills in the address and API
-type, not the list of models. Review the URL, set the key if needed and
-save with **Ctrl-S**. If you don't see your provider, choose **Own
-endpoint**.
+Press **n** on a provider row. Pick a preset (including Ollama, LM Studio,
+llama.cpp and vLLM) or **Own endpoint**. Save with **Ctrl-S**, connect if
+needed, then choose **Add model**. A preset doesn't start a server or
+install models. For a server already offering `example-chat`:
 
-| Presets | API type |
-|---|---|
-| Cerebras, Google Gemini, Groq, xAI | OpenAI chat completions, with a key |
-| Moonshot AI, Alibaba Cloud Model Studio, Novita AI, Vercel AI Gateway, Z.ai | Anthropic Messages, with a key |
-| Ollama, LM Studio, llama.cpp, vLLM | OpenAI chat completions, local without a key by default |
-
-For your own endpoint:
-
-- Give it a short ID: lowercase letters, digits and hyphens, starting
-  with a letter, up to 41 characters. **Name** is the display label.
-- Choose `openai` for Chat Completions or `anthropic` for Messages. Set
-  the base URL, including the API prefix, not the final request path.
-  Set **Family** for [review choices](models-and-profiles.md#reviewers),
-  or leave it `unknown`.
-- Use HTTPS with any key. Key names have 3–64 uppercase letters, digits
-  or underscores, start with a letter and cannot start with `CLAUDE_`,
-  `ANTHROPIC_` or `CHARMER_`. Only `openai` can go without a key.
-- HTTP is limited to keyless local servers: loopback, private addresses,
-  single-label names or names ending in `.lan`, `.local`, `.home.arpa`
-  or `.internal`. Don't include a password, query or fragment. Don't
-  use the gateway port. Only connect to a server you trust.
-
-Open the connected provider's details and choose **Add model**. Enter
-the exact model ID your server accepts. Check the input limit and
-whether it can lead. To do this from the terminal, for a local server
-that serves `example-chat` with 131,072 input tokens:
-
-```console
-$ charmer providers add lab --kind openai --url http://localhost:8000/v1 --name Lab --family local
-$ charmer models add lab example-chat --as lab-chat --name Example --context 131072
-Added lab-chat
+```sh
+charmer providers add lab --kind openai --url http://localhost:8000/v1 --family local
+charmer models add lab example-chat --as lab-chat --context 131072
+charmer direct lab-chat
 ```
 
-Use **d** on the card to choose `lab-chat`. Adding the server doesn't
-install or start it. See [adding models](models-and-profiles.md#add-a-model)
-for other options.
+- Use `anthropic` for Messages or `openai` for Chat Completions. Include the
+  API prefix, not the final request path, credentials, query or fragment.
+  Don't use the gateway port. **Family** helps choose independent reviewers.
+- Use HTTPS. Only keyless Chat Completions servers can use HTTP, and only
+  locally: loopback, private addresses, single names or names ending in
+  `.lan`, `.local`, `.home.arpa` or `.internal`. [HTTP exposes project data](security.md#network-requests).
+- New provider IDs and model keys start with a lowercase letter and use up
+  to 41 lowercase letters, digits or hyphens. API key **names** start with a
+  letter and use 3–64 uppercase letters, digits or underscores. Don't start
+  them with `CLAUDE_`, `ANTHROPIC_` or `CHARMER_`.
+- Each API key name belongs to one address. Providers sharing it and model
+  lists using it must have the same scheme, host and port.
 
-Press **e** to edit your provider. Press **x** and choose **Remove
-provider** to remove it and its models. Stored keys stay. On the command
-line, remove your models first, then use `charmer providers rm lab`.
-Update profiles that still refer to those models.
+**e** edits your provider. **x** can remove it and its models, not its key.
+On the command line remove its models first. Replace any profile references.
+
+## Models
+
+`charmer models list` shows keys, input limits, efforts and readiness. Look
+for **yes** under **Lead**. Add `--json` for provider model IDs and defaults.
+Use the short key in a profile, `direct` or `/cm`, for example `sol:xhigh`.
+Omit the effort for the default. In a picker use Left or Right to change it.
+Higher effort can take longer and cost more. `ultracode` is for the lead
+only; with workflows off Claude Code gets `xhigh` instead.
+
+- `haiku` is agent-only. If your plan lacks GPT-6.3 Astra, try `astra-6.2`.
+- Use a Kimi for Coding key, not a Moonshot platform key. Qwen uses Token Plan.
+- A forced tool in DeepSeek thinking mode can fail. Meta tools need every
+  property marked required. Qwen and OpenRouter may map effort to another level.
+
+### New models
+
+Interactive use can start a [background check](security.md#network-requests)
+once per UTC day. To disable it, press **o**, turn **Check for models daily**
+off and save with **Ctrl-S**. To check now, press **u** in Providers and
+models or run `charmer models refresh`. It reports each provider that failed
+and counts new models, even when only some lists were available.
+
+The first successful list establishes a baseline. Later additions stay in
+`charmer models new` until added. Select a new row and press **Enter** to
+add or edit it, or use `charmer models add PROVIDER ID` with the provider's
+exact ID. For Anthropic and OpenAI, refresh first: the gateway needs a
+matching entry.
+
+Check suggested limits and efforts against the provider's documentation.
+Missing values can come from a similar model; otherwise the input limit
+defaults to 200,000 tokens. A lead needs at least 100,000. Press **e** or
+**x** to edit or remove models you added. Resume to refresh a session's picker.
+
+A refresh can install a [signed catalog](security.md#catalog-updates), not a
+new charmer release. If a built-in now covers a provider ID you added, your
+key points to it. A catalog change reaches running sessions when the gateway
+reloads. A **floating** name can change on the next request even with checks
+off. The card or `charmer models list` shows a detected change once. Add an
+exact version ID if you need a fixed model.
+
+## Profiles
+
+Start with `balanced`, `max` or `economy`. To stay with one provider, try
+`claude`, `openai` or `openrouter`. `direct` leaves Claude Code's own agents
+available without assigning `cm-*` roles.
+
+Press **p** to select a profile, **n** to copy it and **e** to edit. Choose
+models with **Enter**. **Ctrl-G** opens the JSON in `$EDITOR`; **Ctrl-S**
+saves. In Profiles, **Space** sets the default. If its lead isn't connected,
+the card tries other built-ins. For a custom server, set its lead in a copy.
+
+```sh
+charmer profile copy direct work
+charmer profile set work lead=opus:high,astra:high implementer=sol:xhigh reviewer=sonnet:high
+charmer profile default work
+```
+
+Each list picks the **first connected** model at launch and resume. With
+only OpenAI connected, Astra leads, Sol writes and there's no reviewer.
+All entries must be valid. A failed turn doesn't retry on the next model.
+`profile show` shows saved choices; the card shows who would run now.
+
+Roles are `explorer`, `analyst`, `analyst-strong`, `designer`,
+`implementer-light`, `implementer`, `implementer-strong`, `reviewer` and
+`reviewer-strong`. The `cm-` prefix is optional in assignments. Implementers
+work in separate worktrees. Review suggestions prefer a different model
+family, not just a different provider. Strong reviews take priority for
+high-stakes work. The lead decides when to request one; **Review rounds**
+suggests a limit (1–4, default 2).

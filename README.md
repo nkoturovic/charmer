@@ -1,112 +1,66 @@
 # charmer
 
-charmer starts Claude Code with a **lead** model for your conversation
-and a model and effort for each agent you want to use. For example, Opus
-can lead, Sol can write code and Gemini can review it. Or you can use
-one model and no agents.
+charmer launches Claude Code with your choice of model and effort for each
+role: Opus can lead, Sol can write code and Gemini can review it.
 
-Save those choices as a **profile**. Before you launch, the card shows
-which models the profile will use with the accounts, API keys and local
-servers you have connected. You can change agents during a conversation
-or resume the same conversation with a different profile.
+![charmer ready to launch a customized balanced profile: Opus leads, Sol implements and Gemini Neon reviews](docs/card.svg)
 
 ## Install
 
-Run this in an empty directory, in a terminal outside Claude Code, as
-your own user. On Windows, use a Linux shell inside WSL 2.
+Linux, macOS or WSL 2. No `sudo` or system Python needed.
+**On 2.6.1?** [Upgrade with your existing setup](docs/update.md#coming-from-261).
+
+For a [verified install](docs/security.md#verify-a-release), check the signature
+before running the script. If you trust the download, run this in an empty
+directory outside Claude Code:
 
 ```sh
 curl -fsSLO https://github.com/nkoturovic/charmer/releases/latest/download/install.sh && sh install.sh
 ```
 
-This trusts the downloaded installer. You can also [verify it before
-running it](docs/security.md#verify-a-release) or [install from local
-files](docs/install.md#install-from-local-files). The bundle includes
-Python and the local gateway. No `sudo` or system Python is needed.
-
-Already on 2.6.1? Read [Coming from 2.6.1](docs/update.md#coming-from-261)
-first. Your profiles and sessions are imported on first use. The old
-gateway needs to give way to the new one.
-
 ## First run
 
 Open a new terminal in your project and run `charmer`.
 
-1. Press **Enter** to get charmer's own verified copy of Claude Code.
-   It can copy a matching installation or download it from Anthropic.
-2. Press **c** for **Providers and models**. Connect one provider. Press
-   **Esc** to return to the card.
-3. Check the lead, agents and providers. Press **Tab** to change profile,
-   or **d** to pick a single model. **Enter** launches your choice.
-4. If Claude Code asks about charmer's session folder, follow the
-   [one-time trust step](docs/quickstart.md#trust-the-session-folder).
+1. Press **Enter** to copy or download Claude Code. charmer verifies its own
+   copy and leaves your `claude` command in place.
+2. Press **c** to [connect a provider](docs/providers.md). **Esc** returns to the card.
+3. Press **Tab** to compare profiles or **d** to pick one model. Check which
+   providers will see your work, then press **Enter** to launch.
+4. If Claude Code opens in `~/.local/state/charmer/scopes`, check the folder.
+   If you trust it, accept and type `/exit`. Your project opens next.
 
-Press **?** on any screen for its keys. **h** opens Doctor. For a plain
-text prompt after setup, use `charmer --line`.
+In Claude Code, `/cm` shows the lineup. To switch leads, use `/model` and
+**press `s`**. Enter also changes the default for plain `claude`.
 
-### Back at the terminal
+After `/exit`, run `charmer -c` to continue in this folder or `charmer -r`
+to pick a session. If launch fails, run `charmer doctor`.
 
-| To… | Run |
-|---|---|
-| See the built-in profiles and your copies | `charmer profile list` |
-| See what a profile would launch | `charmer --profile balanced --print-launch` |
-| Launch that profile | `charmer --profile balanced` |
-| Pick a lead without a profile | `charmer direct` |
-| Use just Astra, with all agents off | `charmer direct astra:high --no-subagents` |
-| Choose a session to resume | `charmer -r` |
-| Continue the last session in this folder | `charmer -c` |
-| Find out what's blocking launch | `charmer doctor` |
+## Providers
 
-### Inside Claude Code
+| Provider | Connect with | New models |
+|---|---|---|
+| Anthropic | Personal Claude Pro or Max account, or API key | Public model list |
+| OpenAI | Personal ChatGPT account or API key | Public model list |
+| DeepSeek, Kimi for Coding, Meta, Mistral AI, OpenRouter | API key | Provider lists |
+| Qwen Token Plan | API key | Add by ID or get a signed catalog update |
+| Your own Messages or Chat Completions endpoint | API key, or keyless Chat Completions | Server list or exact ID |
 
-- `/cm` shows the lineup. `/cm set implementer=sol:xhigh` changes one
-  role. When prompted, run `/reload-plugins` before starting new agents.
-- `/model` changes the lead now. **Press `s` for this session only.**
-  Enter also saves the model for plain `claude`.
-- `/exit` ends the session. You can resume it later.
+charmer checks for new models daily by default. Press **c** to review and add
+them. Some names, including OpenRouter's `-latest` models, follow the provider
+automatically, even during a session.
 
-## What you need
-
-| Platform | Supported systems |
-|---|---|
-| Linux | x86-64 or ARM64, glibc 2.17 or newer |
-| macOS | 13 or newer, Apple silicon or Intel |
-| Windows | WSL 2 with a supported Linux distribution and a Linux home folder |
-
-The full screen needs at least 80 columns and 24 rows. For signed
-updates, use `ssh-keygen` from OpenSSH 8.1 or later.
-
-charmer 3.0.0 uses Claude Code 2.1.352. It does not replace your `claude`
-command or sign in to your existing Claude Code installation. The two
-clients still share your Claude Code settings and project history.
-
-## Before you connect
-
-charmer is independent of Anthropic, OpenAI and the other providers.
-Account sign-ins are for personal use only. Check the [account terms and
-API key alternatives](docs/providers.md#accounts) before signing in.
-Access, prices and usage limits depend on the provider and your plan.
-
-A gateway on your computer sends each request to the chosen provider.
-Using several providers can send project content to **each** of them.
-charmer checks for new models and releases daily by default. See
-[what leaves your computer](docs/security.md#network-requests) and
-[how to turn off the daily check](docs/models-and-profiles.md#daily-check).
+charmer is independent of the providers. Check [account terms and billing](docs/providers.md#accounts)
+before signing in. The local gateway sends project content to each provider
+you use. [See what leaves your computer](docs/security.md#network-requests).
 
 ## Guides
 
-| Task | Read |
-|---|---|
-| Install, set up your shell or uninstall | [Installation](docs/install.md) |
-| Start a conversation and come back to it | [Quickstart](docs/quickstart.md) |
-| Connect an account, key or your own server | [Providers](docs/providers.md) |
-| Pick models, add new ones or edit a lineup | [Models and profiles](docs/models-and-profiles.md) |
-| Resume, fork or change models mid-session | [Sessions](docs/sessions.md) |
-| Check, restart or supervise the gateway | [Gateway](docs/gateway.md) |
-| Update or return to the previous version | [Updates](docs/update.md) |
-| Diagnose a problem | [Troubleshooting](docs/troubleshooting.md) |
-| Check a signature or find out where keys live | [Security and privacy](docs/security.md) |
-| Look up flags and JSON fields | [Command line](docs/cli.md) |
+- [Install, update, go back or uninstall](docs/update.md)
+- [Connect providers, add models and edit profiles](docs/providers.md)
+- [Sessions and `/cm`](docs/cli.md#sessions) · [Commands and JSON](docs/cli.md) · [Troubleshooting](docs/cli.md#troubleshooting)
+- [Security and privacy](docs/security.md) · [Report a vulnerability](https://github.com/nkoturovic/charmer/security/advisories/new)
 
-[Release notes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
-[Report a security problem](SECURITY.md) · [MIT license](LICENSE)
+[Releases](https://github.com/nkoturovic/charmer/releases) ·
+[Contributing](https://github.com/nkoturovic/charmer/blob/main/CONTRIBUTING.md) ·
+[MIT license](https://github.com/nkoturovic/charmer/blob/main/LICENSE)

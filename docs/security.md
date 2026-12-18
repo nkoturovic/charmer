@@ -1,163 +1,103 @@
 # Security and privacy
 
-charmer is a local launcher, not a sandbox. It runs Claude Code and a
-gateway as **your operating system user**. Decide which providers you
-trust with your project and what tools you allow Claude Code to run.
-A local gateway doesn't make requests to a remote model private from
-that provider.
+charmer runs as you, **not in a sandbox**. A shell, hook or other program
+running as your user can read your files. Trust a project and its tools
+only if you're comfortable giving them that access.
 
 ## Verify a release
 
-The short installation command trusts the downloaded `install.sh`. The
-script checks the bundle, not itself. To verify the script before running
-it, start with an independently trusted copy of the release public key.
+The [quick install](../README.md#install) trusts `install.sh`. It checks the
+bundle, not itself. To verify the installer too:
 
-1. Get `allowed_signers` from a trusted checkout at
-   `src/charmer/data/release-trust/allowed_signers` or a trusted existing
-   installation under `install/current/lib/python3.15/site-packages/charmer/data/release-trust/`.
-   The `release@charmer` Ed25519 key fingerprint is:
-
-   ```text
-   SHA256:LN8n9Tr21eijMbM7Sk7AdQs1FBaQg//dfCc0zeZHD1E
-   ```
-
-2. In a fresh folder, put that file and the release's `SHA256SUMS`,
-   `SHA256SUMS.sshsig`, `install.sh`, `MANIFEST.json` and bundle for
-   your platform. Don't run anything you've downloaded yet.
-3. With `ssh-keygen` from OpenSSH 8.1 or newer, verify the exact bytes
-   of the checksum list:
+1. Collect the [local install files](update.md#install-from-local-files).
+   Add `src/charmer/data/release-trust/allowed_signers` from an independently
+   trusted checkout. The `release@charmer` Ed25519 fingerprint is
+   `SHA256:LN8n9Tr21eijMbM7Sk7AdQs1FBaQg//dfCc0zeZHD1E`.
+2. Verify the checksum list with OpenSSH 8.1 or later:
 
    ```sh
    ssh-keygen -Y verify -f allowed_signers -I release@charmer \
      -n charmer-release -s SHA256SUMS.sshsig < SHA256SUMS
    ```
 
-4. Only if that succeeds, compare each file's SHA-256 with its entry in
-   the signed list. On Linux, for example, for a folder with one bundle:
+3. Only on success, run `sha256sum install.sh MANIFEST.json charmer-*.tar.gz`
+   (on macOS use `shasum -a 256` instead of `sha256sum`). Compare each name
+   and hash with `SHA256SUMS`. **Stop** if a check fails or an entry is
+   missing. Otherwise review the script and run `sh install.sh --from-dir .`.
 
-   ```sh
-   sha256sum install.sh MANIFEST.json charmer-*.tar.gz
-   ```
+If signature support is unavailable, the installer can use its built-in
+checksums for its own release only. A bad signature never triggers this
+fallback. `charmer update` requires a valid signature to install.
 
-   On macOS use `shasum -a 256` in place of `sha256sum`. Check file names
-   **and** hashes. Stop if an entry is missing or different. Read the
-   installer before using [the local files](install.md#install-from-local-files).
-
-The installer requires a valid signature when `ssh-keygen` supports the
-check. Only when that support is missing can it use the bundle checksums
-embedded in the installer, and only for its own version. A bad signature
-never triggers this fallback. `charmer update` always requires signature
-verification before installing. `--check` reads release information;
-it isn't a signature check.
-
-Claude Code isn't in the bundle. charmer checks its size and SHA-256
-against the version recorded in the release before saving a copy. A
-normal launch checks the executable and size; `charmer doctor` checks
-the full hash again. Automatic and in-session client updates are off for
-charmer's copy.
-
-## Catalog updates
-
-A model catalog can change provider addresses as well as models, effort
-choices, profiles and the client version presented to OpenAI. It is data,
-not a program, but changing an address changes where requests go.
-
-The refresh checks the catalog with the release key, using the separate
-`charmer-catalog` signature namespace. It accepts only a higher serial
-number that lists your charmer major and minor version, such as `3.0`.
-It stores `catalog.json` and `catalog.json.sshsig` in
-`~/.local/state/charmer/`. Normal use checks the version and serial;
-Doctor rechecks the saved signature. A local file changed by another
-program running as you isn't protected by a signature check on every use.
+Claude Code is separate. charmer checks its size and SHA-256 when copying
+or downloading it. Launch checks size and executability; `charmer doctor`
+rechecks the hash. Client updates are off for charmer's copy. Plain `claude`
+and charmer still share Claude Code settings and project history.
 
 ## Private files
 
-Keep these files out of source control, chat, screenshots and support
-requests. They can contain usable credentials in plain text.
+These paths are relative to your home, regardless of `XDG_*` settings.
+Use directories owned by you (mode `0700`) and private files (`0600`),
+not symlinks. Credentials are **plain text**. Protect backups too.
 
 | Location | Contents |
 |---|---|
-| `~/.config/charmer/secrets/provider-keys.env` or the configured **Key file** | Provider API keys |
-| `~/.config/charmer/api-key` | Token for the local gateway, not a provider API key |
-| `~/.config/charmer/gateway.json` | Gateway configuration, including the token and keys in use |
-| `~/.local/share/charmer/auth/` | Account sign-ins, including refresh credentials |
-| `~/.local/share/charmer/auth.signed-out.*` | Backups moved aside on sign-out |
-| `~/.config/charmer/config.yaml` and previous key files after a 2.x upgrade | Old gateway configuration and credentials |
+| `~/.config/charmer/charmer.json` | Settings, profiles, providers and key names, not key values |
+| `~/.config/charmer/secrets/provider-keys.env` or your selected key file | API keys |
+| `~/.config/charmer/api-key` | Local gateway token |
+| `~/.config/charmer/gateway.json` | Gateway token and keys. Protect any 2.x `config.yaml` and old keys too. |
+| `~/.local/share/charmer/auth/` and `auth.signed-out.*` beside it | Sign-ins and backups, including refresh credentials |
+| `~/.local/share/charmer/` | `claude/` holds client copies. `install/current` and `install/previous` point to installed releases. |
+| `~/.local/state/charmer/` | `records/` and `scopes/` identify projects, sessions and models. |
 
-charmer creates private directories and files for these data. Use mode
-`0700` for private folders and `0600` for key files. Keep backups just as
-private. If a key has leaked, revoke it at the provider; deleting a local
-copy isn't enough.
+Don't share raw logs. `~/.local/state/charmer/gateway/gateway.log` can contain
+account names, addresses and provider errors. `charmer gateway logs` masks
+known keys, not personal details.
 
-`charmer.json` holds settings, addresses and key **names**, not API key
-values. Session records and generated files under `~/.local/state/charmer`
-can identify your projects, titles, models and providers. Claude Code
-stores its own history. A [gateway log](gateway.md#logs) can include
-account file names and provider messages, even when keys are masked.
+The gateway listens on `127.0.0.1` over HTTP. Don't forward its port. A local
+helper checks for charmer's gateway before supplying the token. Provider
+keys are removed from the launch environment, as are other `*_API_KEY`
+variables unless listed in **Keep variables**. Tools inherit what you keep.
+Claude Code's Read tool is denied access to charmer's configuration, data
+and key file. This doesn't restrict other programs running as you.
 
 ## Network requests
 
-| When | Destination and contents |
+- **Sessions:** the local gateway sends prompts, conversation context, tool
+  descriptions and results to the chosen providers. An aggregator can send
+  them on to others. Check every role, not just the lead, before launching.
+- **Accounts:** sign-in and token refresh contact the account provider. An
+  interrupted refresh can require another sign-in.
+- **Gateway startup:** even with local models, CLIProxyAPI can check the Grok
+  version on `registry.npmjs.org` and fetch an Antigravity update manifest.
+  Neither request includes provider credentials.
+- **Downloads:** releases come from GitHub and its asset hosts. Claude Code
+  comes from `downloads.claude.ai` if no matching local file is available.
+- **[Daily or manual refresh](providers.md#new-models):** charmer checks the
+  latest release, the signed catalog on GitHub and the model lists below
+  for connected providers. No prompt is sent. Turning off daily checks
+  doesn't stop the other connections, Claude Code's own requests or tools.
+
+| Model list | Credentials sent |
 |---|---|
-| Install or check for updates | GitHub release files for `nkoturovic/charmer`. Release checks use the latest manifest. Downloads may go to GitHub's asset hosts. No provider credentials. |
-| Get the Claude Code copy | `downloads.claude.ai` for the chosen version and platform if a matching local copy isn't available. |
-| Sign in or refresh an account | The gateway contacts the account provider. Claude sign-in uses a loopback callback. ChatGPT uses device sign-in. |
-| Start the gateway | CLIProxyAPI also tries a Grok version lookup at `registry.npmjs.org/@xai-official/grok` and an Antigravity updater manifest. Neither carries provider credentials. These can happen even with only local models. |
-| Work in a session | Claude Code sends model requests to the gateway. It forwards prompts, conversation context, tool descriptions and results to the selected provider using your account or key. An aggregator may forward them to another provider. |
-| Refresh model lists | The requests below. No chat prompt is sent. |
+| Anthropic and OpenAI, including key mode: public `router-for-me/models` on GitHub | None |
+| OpenRouter `/api/v1/models` | None |
+| DeepSeek `/models`, Kimi `/coding/v1/models`, Meta and Mistral `/v1/models` | The respective API key |
+| Qwen Token Plan | No request |
+| Your server's list URL or base URL plus `/models` | Its key if required |
 
-A [daily check](models-and-profiles.md#daily-check) can start in the
-background during interactive use. It checks for a release and for
-`catalog.json` and its signature on the project's `catalog` branch at
-`raw.githubusercontent.com`. It also checks connected providers:
+Model-list requests don't follow redirects. The gateway can follow provider
+redirects and hostname resolution can change. Use trusted endpoints only.
+Keyless HTTP sends your work unencrypted, even on a private network.
 
-| Provider | Model list | Credential for this check |
-|---|---|---|
-| Anthropic or OpenAI, including key mode | Public `router-for-me/models` registry on `raw.githubusercontent.com` | None; not an account access check |
-| DeepSeek | `https://api.deepseek.com/models` | DeepSeek key |
-| Kimi | `https://api.kimi.com/coding/v1/models` | Kimi key |
-| Meta | `https://api.meta.ai/v1/models` | Meta key |
-| Mistral AI | `https://api.mistral.ai/v1/models` | Mistral key |
-| OpenRouter | `https://openrouter.ai/api/v1/models` | None |
-| Qwen Token Plan | No list | None |
-| Your own provider | Configured list URL or the base URL plus `/models` | Its key when the list requires one |
+## Catalog updates
 
-Turn off **Check for models daily** in Settings to stop the background
-check. A manual refresh still makes these requests. Disabling the check
-does not disable gateway startup requests, sign-in refreshes, Claude
-Code's own connections, tools or provider-side changes to moving names.
+A refresh can change provider addresses, models, efforts, profile defaults
+and the client version reported to OpenAI. charmer accepts newer catalogs
+for its major and minor version, signed with the release key in the
+`charmer-catalog` namespace. It saves `catalog.json` and its signature in
+`~/.local/state/charmer/`. Doctor rechecks the signature; ordinary launches
+don't. If verification fails, set the suspect copy aside, run
+`charmer models refresh` and check again before continuing.
 
-## What the local protections cover
-
-- The gateway listens over plain HTTP on `127.0.0.1`. The token controls
-  access. charmer checks for its own gateway process before sending the
-  token. Don't forward the port or expose it on a network.
-- Sessions use a local key helper. charmer removes provider credentials
-  and inherited `*_API_KEY` variables from the launch environment. The
-  **Keep variables** setting can retain unrelated API key variables;
-  don't keep secrets you don't want a tool to inherit.
-- Claude Code's Read tool is denied access to charmer's configuration,
-  data and configured key file. The session can read its own lineup.
-  These tool rules are **not** operating system isolation. A shell or
-  another program running as you can still read your files and token.
-- Set keys and sign in yourself, outside Claude Code. Keep control of
-  your terminal, project settings, hooks and any programs you run.
-
-## Limits to keep in mind
-
-The gateway can follow provider redirects using its HTTP client's rules.
-It connects to your own endpoint as configured; address checks when you
-add it don't guarantee where a host name will resolve later. A keyless
-HTTP server on a private network still gets unencrypted project content.
-charmer's own model-list requests don't follow redirects.
-
-Provider error text can pass through as sent. Review it before sharing.
-An interrupted credential refresh or a machine failure during a save
-can require signing in again. Version 3 doesn't hold a stop or update
-because of an earlier failed save.
-
-## Report a problem
-
-For a security issue, use [GitHub's private reporting form](https://github.com/nkoturovic/charmer/security/advisories/new).
-Include your version, platform and steps to reproduce with dummy data.
-Never include real credentials, conversations or raw gateway logs.
+[Report a security problem privately](https://github.com/nkoturovic/charmer/security/advisories/new).
