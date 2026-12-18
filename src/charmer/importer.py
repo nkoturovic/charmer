@@ -1,0 +1,218 @@
+"""Read charmer 2's files once. Leave them in place for rollback."""
+
+import hashlib
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from contextlib import suppress
+from pathlib import Path
+
+from charmer import catalog, gateway, util
+from charmer.util import CharmerError
+
+
+def needed():
+    return not (util.config_dir() / "charmer.json").exists()
+
+
+def _old_root(name, default):
+    root = Path(os.getenv(name, ""))
+    return root / "charmer" if root.is_absolute() else default
+
+
+def _free_port():
+    with socket.socket() as sock:
+        for port in range(18317, 18337):
+            with suppress(OSError):
+                sock.bind((gateway.HOST, port))
+                return port
+    raise CharmerError("no free gateway port", "free a port from 18317 to 18336")
+
+
+def _profile(doc, bindings):
+    def slot(value):
+        if "use" in value:
+            value = bindings[value["use"]]
+        return f"{value.get('key') or value['model']}:{value['effort']}"
+
+    profile = dict(doc["native_agents"], lead=slot(doc["lead"]),
+                   agents={role: slot(value) for role, value in doc["agents"].items()})
+    profile.update({k: doc[k] for k in ("workflows", "description") if k in doc})
+    percent = doc.get("settings_overrides", {}).get("compaction_percent") or doc["lead"].get("compaction", {}).get("percent")
+    if percent:
+        profile["compact_percent"] = percent
+    return profile
+
+
+def _record(old, bindings):
+    applied = old["applied"]
+    target = old.get("pending", old)
+    profile = target["profile"] if target["follow"] else None
+    applied["lead"].update(old.get("lead_target", {}))
+    return dict(version=5, id=old["managed_id"], runtime_id=old["runtime_session_id"], epoch=old.get("launch_epoch", 0),
+                generation=old["lineup_generation"], cwd=old["cwd"], title=old.get("title"), profile=profile,
+                lineup=None if profile else _profile(target.get("document") or applied, bindings),
+                lead=None, no_subagents=applied["no_subagents"], forked_from=old["forked_from"],
+                created=old["created_at"], last_used=old["last_seen_at"])
+
+
+def _provider(name, doc, cat, new, skipped):
+    if p := doc.get("provider"):
+        skipped.extend(f"{name} {k}" for k in ("headers", "network") if p.get(k))
+        provider = dict(name=p["display"], kind=p["kind"].partition("-")[0],
+                        base_url=p["base_url"], family=p["independence_family"])
+        auth = p["auth"]
+        if auth["kind"] != "none":
+            provider["key_name"] = auth["secret_ref"].removeprefix("env:")
+        if auth["kind"] == "header":
+            provider["key_header"] = "x-api-key"
+        if listing := p.get("listing"):
+            provider["listing"] = dict(url=listing["url"], auth=listing["auth"] != "none")
+        catalog.check_provider(dict(provider, id=name), new["settings"]["port"])
+        if name in cat.providers:
+            key = provider.get("key_name")
+            provider = {"key_name": key} if key and key != cat.providers[name].get("key_name") else {}
+        new["providers"][name] = provider
+    elif name not in cat.providers:
+        raise KeyError(name)
+    for key, line in doc["lines"].items():
+        context = line["context"]["declared_tokens"]
+        model = dict(provider=name, wire=line["wire_model"], name=line["display"], context=context,
+                     efforts=list(line["efforts"]), default_effort=line["default_effort"],
+                     lead=context >= 100000 and "lead" in line.get("capabilities", ["lead"]))
+        if "family" in line:
+            model["family"] = line["family"]
+        catalog.check_model(dict(model, key=key))
+        new["models"][key] = model
+
+
+def run():
+    if not needed():
+        return {}
+    home = util.config_dir()
+    cfg = _old_root("XDG_CONFIG_HOME", home)
+    state = _old_root("XDG_STATE_HOME", util.state_dir())
+    skipped, notes = [], []
+
+    def read(source, **fields):
+        try:
+            doc = util.read_json(source, {})
+            if not isinstance(doc, dict):
+                raise ValueError
+            if fields:
+                changes = {dest: doc[src] for src, dest in fields.items() if src in doc}
+                catalog._check_settings(new["settings"] | changes)
+                new["settings"].update(changes)
+            return doc
+        except (OSError, ValueError, CharmerError):
+            skipped.append(source.name)
+            return {}
+
+    with catalog.edit_config() as new:
+        if not needed():
+            return {}
+        legacy = (home / "config.yaml").exists() or (home / "api-key").exists()
+        endpoint = read(home / "endpoint.json", port="port", proxy_url="proxy")
+        if "port" not in endpoint:
+            new["settings"]["port"] = 8317 if legacy else _free_port()
+        settings = read(cfg / "settings.json", compaction_percent="compact_percent", review_round_cap="review_rounds")
+        choices = read(cfg / "choices.json", default_profile="default_profile", window_ceiling="window_ceiling",
+                       session_env_keep="env_keep")
+        pointer = read(home / "secret-file.json", path="key_file")
+        bindings = read(cfg / "bindings.json").get("bindings", {})
+        seeds = read(cfg / "profiles/.seed-digests.json").get("seeds", {})
+        # 2.6.1 kept its gateway inputs under HOME even with separate XDG folders.
+        ledger_dir = cfg if (cfg / "operator-ledger.json").exists() else home
+        ledger = read(ledger_dir / "operator-ledger.json")
+        declarations = cfg / "providers.d" if (cfg / "providers.d").exists() else home / "providers.d"
+        folders = (cfg / "profiles", declarations, state / "sessions")
+        paths = [path for folder in folders for path in sorted(folder.glob("[!.]*.json"))]
+        if ledger.get("routes"):
+            skipped.append("route approvals")
+        if ledger.get("admissions") or settings.get("admitted_lines"):
+            skipped.append("admissions")
+        if (state / "operator-evidence.json").exists():
+            skipped.append("qualification evidence")
+        if not any((legacy, endpoint, settings, choices, pointer, bindings, seeds, ledger, paths, skipped)):
+            return {}
+        cat = catalog.load()
+        sessions = 0
+        for path in paths:
+            name, doc = path.stem, read(path)
+            if not doc:
+                continue
+            try:
+                if path.parent == declarations:
+                    _provider(name, doc, cat, new, skipped)
+                elif path.parent.name == "profiles":
+                    digest = hashlib.sha256(util.dump_json(doc, compact=True).rstrip().encode()).hexdigest()
+                    if seeds.get(name, {}).get("digest") == "sha256:" + digest:
+                        continue
+                    new["profiles"][name] = _profile(doc, bindings)
+                    if name in cat.profiles:
+                        notes.append(f"{name} replaces the built-in profile; restore it with charmer profile rm {name}")
+                elif doc["version"] == 4 and doc["managed_id"] == name:
+                    dest = util.state_dir() / "records" / path.name
+                    if not dest.exists():
+                        util.write_json(dest, _record(doc, bindings))
+                        sessions += 1
+                else:
+                    skipped.append(path.name)
+            except (KeyError, TypeError, AttributeError, CharmerError):
+                skipped.append(path.name)
+        providers = new["providers"]
+        count = len(providers)
+        for name in cat.providers.keys() | providers.keys():
+            if ledger.get("transport_choices", {}).get(name) == "api-key":
+                providers.setdefault(name, {})["via"] = "key"
+            if settings.get("providers", {}).get(name, {}).get("enabled") is False:
+                providers.setdefault(name, {})["disabled"] = True
+        counts = dict(profile=len(new["profiles"]), provider=count, model=len(new["models"]), session=sessions)
+        text = ", ".join(f"{n} {kind}{'s' if n != 1 else ''}" for kind, n in counts.items())
+        text += " imported from charmer 2.6.1"
+        if skipped:
+            text += "; skipped: " + ", ".join(skipped)
+        new["imported"] = {"from": "2.6.1", "at": util.now(), "summary": util.clean(". ".join([text, *notes]))}
+    print(new["imported"]["summary"], file=sys.stderr)
+    return new["imported"]
+
+
+def takeover(interactive):
+    state = _old_root("XDG_STATE_HOME", util.state_dir())
+    processes = [argv for _, uid, argv in util.processes() if uid == os.getuid()]
+    active = [util.clean(p.parent.name) for p in (state / "scopes").glob("*/settings.json")
+              if any(util.has_args(argv, "--add-dir", p.parent) for argv in processes)
+              and "charmer-gateway-token" in util.read_json(p).get("apiKeyHelper", "")]
+    warning = ""
+    if util.read_json(state / "gateway/persistence-hold.json", {}).get("holds"):
+        warning = "charmer 2 recorded an unsaved sign-in refresh; after the switch a provider may ask you to sign in again."
+    if active:
+        message = "These sessions were started by charmer 2 and will lose their models: " + ", ".join(active)
+        fix = "Exit them and resume them with charmer -r."
+        if not interactive:
+            raise CharmerError(message + ". " + warning, fix)
+        from charmer import tui
+        if not tui.confirm("Switch the gateway now?", f"{message}. {fix} {warning}", "Switch"):
+            return False
+    elif warning:
+        print(warning, file=sys.stderr)
+    unit = util.home() / ".config/systemd/user/charmer-gateway.service"
+    if unit.is_file():
+        with suppress(FileNotFoundError):
+            result = subprocess.run(["systemctl", "--user", "disable", "--now", unit.name], capture_output=True)
+            if result.returncode == 0:
+                with catalog.edit_config() as config:
+                    config.setdefault("imported", {})["unit_disabled"] = True
+    old = gateway.find()
+    if old and old.kind == "charmer2":
+        with suppress(ProcessLookupError):
+            os.kill(old.pid, signal.SIGTERM)
+        deadline = time.monotonic() + 30
+        while gateway.find() == old:
+            if time.monotonic() >= deadline:
+                raise CharmerError("charmer 2's gateway did not stop after 30 seconds", "charmer gateway status")
+            time.sleep(0.1)
+    return True

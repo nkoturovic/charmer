@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "provider": {
+    "kind": "openai-compatible", "display": "Mistral example", "base_url": "https://mistral.example/v1",
+    "auth": {"kind": "bearer", "secret_ref": "env:USER_MISTRAL_API_KEY"}, "independence_family": "mistral"
+  },
+  "lines": {
+    "custom-flash": {
+      "wire_model": "mistral-5-flash", "display": "Flash", "efforts": ["low", "high"], "default_effort": "high",
+      "context": {"declared_tokens": 1000000, "source": "docs"}, "capabilities": ["lead", "agents"], "roles": "all"
+    },
+    "custom-small": {
+      "wire_model": "example-small", "display": "Small", "efforts": ["medium"], "default_effort": "medium",
+      "context": {"declared_tokens": 131072, "source": "listing"}, "family": "example", "capabilities": ["agents"]
+    }
+  }
+}

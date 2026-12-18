@@ -1,0 +1,9 @@
+{
+  "version": 1, "aliases": {}, "pruned": {}, "removed": {}, "transport_choices": {"openai": "api-key"},
+  "routes": {"workshop": {
+    "rd": "0000000000000000000000000000000000000000000000000000000000000000",
+    "secret_ref": "env:LAB_API_KEY", "auth": "header", "header": "x-api-key", "approved_at": "2026-11-19T10:00:00Z",
+    "origin": "https://lab.example", "listing_origin": "https://lab.example"
+  }},
+  "admissions": {}
+}

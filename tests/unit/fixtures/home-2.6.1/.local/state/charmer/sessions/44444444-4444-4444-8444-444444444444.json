@@ -1,0 +1,23 @@
+{
+  "version": 4, "managed_id": "44444444-4444-4444-8444-444444444444",
+  "runtime_session_id": "44444444-4444-4444-8444-444444444444", "runtime_aliases": [], "pending_forks": [],
+  "identity_state": "authoritative", "last_event_source": "end", "launch_epoch": 2, "lineup_generation": 3,
+  "cwd": "/example/project", "profile": null, "follow": false,
+  "applied": {
+    "lead": {"key": "opus", "generation": "5", "effort": "high", "selector": "claude-opus-5[1m]", "env": {},
+             "compaction": {"window": 500000, "trigger": 393600, "percent": 82, "scalar": 200000}},
+    "agents": {"cm-explorer": {"key": "sol", "generation": "6.2", "effort": "high", "selector": "gpt-multi-sol-high[1m]"}},
+    "native_agents": {"explore": "replace", "plan": "native", "general_purpose": "off"},
+    "workflows": "native", "lead_providers": null, "no_subagents": false, "settings_overrides": {},
+    "settings": {"version": 1, "providers_enabled": {"anthropic": true, "openai": true}, "admitted_lines": [],
+                 "compaction_percent": 82, "explore_inherit_cap_disabled": true, "review_round_cap": 3,
+                 "workflow_default_binding": null}
+  },
+  "lead_target": {"key": "astra", "effort": "xhigh", "selector": "gpt-multi-astra-xhigh[1m]"},
+  "applied_hash": "sha256:23970115c1b1c9cb82b1bf5afef5c8ca329f70be14a60c0b06561db7d7b5862c", "lead_class": "large",
+  "scope_lead": {"key": "opus", "effort": "high", "selector": "claude-opus-5[1m]"},
+  "launch_fence": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "catalog_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "catalog_version": 46, "launcher_version": "2.6.1", "forked_from": null, "migrated_from_version": null,
+  "created_at": "2026-11-19T10:00:00Z", "last_seen_at": "2026-11-20T11:30:00Z"
+}
