@@ -61,7 +61,8 @@ def _record(old, bindings):
 def _provider(name, doc, cat, new, skipped):
     providers, models = {}, {}
     if p := doc.get("provider"):
-        skipped.extend(f"{name} {k}" for k in ("headers", "network") if p.get(k))
+        if p.get("headers"):
+            skipped.append(f"{name} headers")
         provider = dict(name=p["display"], kind=p["kind"].partition("-")[0],
                         base_url=p["base_url"], family=p["independence_family"])
         auth = p["auth"]
@@ -159,7 +160,8 @@ def run():
                     _provider(name, doc, cat, new, skipped)
                 elif path.parent.name == "profiles":
                     digest = hashlib.sha256(util.dump_json(doc, compact=True).rstrip().encode()).hexdigest()
-                    if seeds.get(name, {}).get("digest") == "sha256:" + digest:
+                    # An untouched built-in profile is replaced by charmer 3's own, unless charmer 3 has none by that name.
+                    if name in cat.profiles and seeds.get(name, {}).get("digest") == "sha256:" + digest:
                         continue
                     new["profiles"][name] = _profile(doc, bindings)
                     if name in cat.profiles:

@@ -126,12 +126,24 @@ class ImportTest(unittest.TestCase):
         data = util.read_json(FIXTURE / ".config/charmer/providers.d/mistral.json")
         util.write_json(self.cfg / "providers.d/openai.json", {"lines": data["lines"]})
         text = importer.run()["summary"]
-        self.assertIn("local network", text)
+        self.assertNotIn("network", text)
         self.assertIn("remote.json", text)
         cat = catalog.load()
         self.assertNotIn("remote", cat.providers)
         self.assertNotIn("key_name", cat.providers["local"])
         self.assertEqual(cat.models["custom-small"]["provider"], "openai")
+
+    def test_an_untouched_built_in_profile_that_charmer_3_dropped_is_kept(self):
+        shutil.copytree(FIXTURE, self.home, dirs_exist_ok=True)
+        folder = self.cfg / "profiles"
+        shutil.copyfile(folder / "direct.json", folder / "quality.json")
+        digests = util.read_json(folder / ".seed-digests.json")
+        digests["seeds"]["quality"] = digests["seeds"]["direct"]
+        util.write_json(folder / ".seed-digests.json", digests)
+        importer.run()
+        saved = catalog.config()["profiles"]
+        self.assertIn("quality", saved)
+        self.assertNotIn("direct", saved)
 
     def test_a_file_that_would_not_load_is_skipped_whole(self):
         doc = util.read_json(FIXTURE / ".config/charmer/providers.d/workshop.json")
