@@ -3,9 +3,9 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/). Earlier
 releases: [2.6.1 changelog](https://github.com/nkoturovic/charmer/blob/v2.6.1/CHANGELOG.md).
 
-## [Unreleased]
+## [3.0.0] — 2026-12-18
 
-A rewrite: the same job as 2.6.1 in about 5,000 lines instead of 127,000.
+A rewrite: the same job as 2.6.1 in under 6,000 lines instead of 127,000.
 
 ### Added
 - GPT-6.3 Astra, DeepSeek Flash (`deepseek-flash`), Muse Ember 1.1, Qwen 4 Max, and Mistral as a provider (Mistral 5
@@ -33,4 +33,4 @@ A rewrite: the same job as 2.6.1 in about 5,000 lines instead of 127,000.
 
 ### Going back
 `charmer update --rollback` returns to 2.6.1; then, under 2.6.1, `charmer gateway restart` and
-`charmer doctor --repair-all`. See [docs](docs/).
+`charmer doctor --repair-all`. See [Go back to 2.6.1](docs/update.md#go-back-to-261).

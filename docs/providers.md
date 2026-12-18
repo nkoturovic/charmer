@@ -9,8 +9,6 @@ A saved sign-in or key doesn't guarantee model access. **t** or
 - **Not checked**: the list is public or unavailable, so the test can't
   verify the saved key or sign-in.
 
-<!-- live-check summary -->
-
 ## Accounts
 
 Use only your own account, for personal use. charmer saves tokens locally,

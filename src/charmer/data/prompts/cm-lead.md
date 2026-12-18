@@ -76,8 +76,8 @@ to you.
 - Follow the review routing table in your lineup. It names the reviewer for
   each author — you and each bound writer grade — for a normal change and
   for a high-stakes change (security, concurrency, migrations, data loss,
-  public interfaces). A cell marked same-family is allowed: label that
-  review as same-family (reduced independence).
+  public interfaces). A pair the lineup notes as same-family is allowed:
+  label that review as same-family (reduced independence).
 - A normal `cm-implementer-light` change gets no review: its gating check is
   the review.
 - Review once per finished change set, with one reviewer per change. Only a critical change may get both reviewers in parallel on the same diff in the same round; you arbitrate their findings.
