@@ -1,0 +1,351 @@
+{
+  "serial": 1,
+  "codex": {
+    "version": "0.179.0",
+    "user_agent": "codex-tui/0.179.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.179.0)"
+  },
+  "gateway_models": {"codex": [], "claude": []},
+  "providers": {
+    "anthropic": {
+      "name": "Anthropic", "family": "anthropic", "kind": "claude-account",
+      "key": {"name": "PLATFORM_ANTHROPIC_API_KEY", "base_url": "https://api.anthropic.com"},
+      "passthrough": ["claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-fable-5-1"]
+    },
+    "openai": {
+      "name": "OpenAI", "family": "openai", "kind": "chatgpt-account",
+      "key": {"name": "PLATFORM_OPENAI_API_KEY", "base_url": "https://api.openai.com/v1"},
+      "notes": "GPT-6.3 Astra is not live-checked. Use astra-6.2 if your account does not have 6.3 yet."
+    },
+    "deepseek": {
+      "name": "DeepSeek", "family": "deepseek", "kind": "anthropic",
+      "base_url": "https://api.deepseek.com/anthropic",
+      "key_name": "DEEPSEEK_CLAUDE_API_KEY", "key_header": "x-api-key",
+      "listing": {"url": "https://api.deepseek.com/models", "auth": true},
+      "notes": "In thinking mode, forcing a specific tool returns HTTP 400."
+    },
+    "kimi": {
+      "name": "Kimi", "family": "moonshot", "kind": "anthropic",
+      "base_url": "https://api.kimi.com/coding",
+      "key_name": "KIMI_CLAUDE_API_KEY", "key_header": "x-api-key", "strip": ["thinking"],
+      "listing": {"url": "https://api.kimi.com/coding/v1/models", "auth": true},
+      "notes": "Kimi needs the thinking field removed and uses max when no effort is set."
+    },
+    "meta": {
+      "name": "Meta", "family": "meta", "kind": "anthropic",
+      "base_url": "https://api.meta.ai", "key_name": "META_CLAUDE_API_KEY",
+      "listing": {"url": "https://api.meta.ai/v1/models", "auth": true},
+      "notes": "Messages does not accept max, but Ember and Wonder use max when effort is unset. Tools must list every property as required. Spark and Ember are not live-checked."
+    },
+    "qwen": {
+      "name": "Qwen", "family": "alibaba", "kind": "anthropic",
+      "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic",
+      "key_name": "QWEN_CLAUDE_API_KEY",
+      "notes": "Qwen 4 Max maps medium to high and max to xhigh. Qwen 4 Max is not live-checked."
+    },
+    "openrouter": {
+      "name": "OpenRouter", "kind": "anthropic",
+      "base_url": "https://openrouter.ai/api",
+      "key_name": "OPENROUTER_CLAUDE_API_KEY", "key_header": "x-api-key",
+      "listing": {"url": "https://openrouter.ai/api/v1/models", "auth": false},
+      "notes": "OpenRouter silently maps unsupported efforts to available levels. The floating models, including Astra, are not live-checked."
+    },
+    "mistral": {
+      "name": "Mistral AI", "family": "mistral", "kind": "openai",
+      "base_url": "https://api.mistral.ai/v1", "key_name": "MISTRAL_API_KEY",
+      "listing": {"url": "https://api.mistral.ai/v1/models", "auth": true},
+      "notes": "Flash, Nano and Large are not live-checked."
+    }
+  },
+  "presets": {
+    "cerebras": {
+      "name": "Cerebras", "kind": "openai", "family": "unknown",
+      "base_url": "https://api.cerebras.ai/v1", "key_name": "CEREBRAS_API_KEY",
+      "listing": {"url": "https://api.cerebras.ai/v1/models", "auth": true}
+    },
+    "gemini": {
+      "name": "Google Gemini", "kind": "openai", "family": "google",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "key_name": "GEMINI_API_KEY",
+      "listing": {"url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "auth": true}
+    },
+    "groq": {
+      "name": "Groq", "kind": "openai", "family": "unknown",
+      "base_url": "https://api.groq.com/openai/v1", "key_name": "GROQ_API_KEY",
+      "listing": {"url": "https://api.groq.com/openai/v1/models", "auth": true}
+    },
+    "moonshot": {
+      "name": "Moonshot AI (Kimi platform)", "kind": "anthropic", "family": "moonshot",
+      "base_url": "https://api.moonshot.ai/anthropic", "key_name": "MOONSHOT_API_KEY"
+    },
+    "model-studio": {
+      "name": "Alibaba Cloud Model Studio", "kind": "anthropic", "family": "unknown",
+      "base_url": "https://dashscope-intl.aliyuncs.com/apps/anthropic",
+      "key_name": "DASHSCOPE_API_KEY", "key_header": "x-api-key"
+    },
+    "novita": {
+      "name": "Novita AI", "kind": "anthropic", "family": "unknown",
+      "base_url": "https://api.novita.ai/anthropic", "key_name": "NOVITA_API_KEY"
+    },
+    "vercel": {
+      "name": "Vercel AI Gateway", "kind": "anthropic", "family": "unknown",
+      "base_url": "https://ai-gateway.vercel.sh", "key_name": "AI_GATEWAY_API_KEY"
+    },
+    "xai": {
+      "name": "xAI (Grok)", "kind": "openai", "family": "x-ai",
+      "base_url": "https://api.x.ai/v1", "key_name": "XAI_API_KEY",
+      "listing": {"url": "https://api.x.ai/v1/models", "auth": true}
+    },
+    "zai": {
+      "name": "Z.ai (GLM)", "kind": "anthropic", "family": "unknown",
+      "base_url": "https://api.z.ai/api/anthropic", "key_name": "ZAI_API_KEY"
+    },
+    "ollama": {
+      "name": "Ollama", "kind": "openai", "family": "local",
+      "base_url": "http://localhost:11434/v1",
+      "listing": {"url": "http://localhost:11434/v1/models", "auth": false}
+    },
+    "lm-studio": {
+      "name": "LM Studio", "kind": "openai", "family": "local",
+      "base_url": "http://localhost:1234/v1",
+      "listing": {"url": "http://localhost:1234/v1/models", "auth": false}
+    },
+    "llama-cpp": {
+      "name": "llama.cpp", "kind": "openai", "family": "local",
+      "base_url": "http://localhost:8080/v1",
+      "listing": {"url": "http://localhost:8080/v1/models", "auth": false}
+    },
+    "vllm": {
+      "name": "vLLM", "kind": "openai", "family": "local",
+      "base_url": "http://localhost:8000/v1",
+      "listing": {"url": "http://localhost:8000/v1/models", "auth": false}
+    }
+  },
+  "models": {
+    "fable": {
+      "provider": "anthropic", "wire": "claude-fable-5-2", "name": "Fable 5.2",
+      "context": 1000000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "opus": {
+      "provider": "anthropic", "wire": "claude-opus-5-5", "name": "Opus 5.5",
+      "context": 1000000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "sonnet": {
+      "provider": "anthropic", "wire": "claude-sonnet-5-5", "name": "Sonnet 5.5",
+      "context": 1000000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "haiku": {
+      "provider": "anthropic", "wire": "claude-haiku-5-5", "name": "Haiku 5.5",
+      "context": 1000000, "lead": false,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "medium"
+    },
+    "astra": {
+      "provider": "openai", "wire": "gpt-6.3-astra", "name": "GPT-6.3 Astra",
+      "context": 922000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "astra-6.2": {
+      "provider": "openai", "wire": "gpt-6.2-astra", "name": "GPT-6.2 Astra",
+      "context": 872000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "sol": {
+      "provider": "openai", "wire": "gpt-6.2-sol", "name": "GPT-6.2 Sol",
+      "context": 872000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "luna": {
+      "provider": "openai", "wire": "gpt-6-luna", "name": "GPT-6 Luna",
+      "context": 872000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "max"
+    },
+    "deepseek-flash": {
+      "provider": "deepseek", "wire": "deepseek-flash", "name": "DeepSeek Flash",
+      "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "high", "max"], "default_effort": "high"
+    },
+    "kimi-code": {
+      "provider": "kimi", "wire": "kimi-for-coding", "name": "Kimi for Coding",
+      "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "high", "max"], "default_effort": "max"
+    },
+    "muse": {
+      "provider": "meta", "wire": "muse-wonder-1.0", "name": "Muse Wonder 1.0",
+      "context": 1000000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "xhigh"
+    },
+    "muse-spark": {
+      "provider": "meta", "wire": "muse-spark-1.3", "name": "Muse Spark 1.3",
+      "context": 1000000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high"
+    },
+    "muse-ember": {
+      "provider": "meta", "wire": "muse-ember-1.1", "name": "Muse Ember 1.1",
+      "context": 1000000, "lead": true,
+      "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high"
+    },
+    "qwen-max": {
+      "provider": "qwen", "wire": "qwen4-max", "name": "Qwen 4 Max",
+      "context": 983616, "lead": true,
+      "efforts": ["low", "high", "xhigh"], "default_effort": "high"
+    },
+    "qwen-flash": {
+      "provider": "qwen", "wire": "qwen3.8-flash", "name": "Qwen 3.8 Flash",
+      "context": 983616, "lead": true,
+      "efforts": ["low", "medium", "xhigh"], "default_effort": "xhigh"
+    },
+    "mistral-flash": {
+      "provider": "mistral", "wire": "mistral-5-flash", "name": "Mistral 5 Flash",
+      "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "high", "max"], "default_effort": "high"
+    },
+    "mistral-nano": {
+      "provider": "mistral", "wire": "mistral-5-nano", "name": "Mistral 5 Nano",
+      "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "high", "max"], "default_effort": "high"
+    },
+    "mistral-large": {
+      "provider": "mistral", "wire": "mistral-large-latest", "name": "Mistral Large",
+      "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "medium", "high"], "default_effort": "high"
+    },
+    "or-opus": {
+      "provider": "openrouter", "family": "anthropic", "wire": "~anthropic/claude-opus-latest",
+      "name": "Opus · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["high", "xhigh"], "default_effort": "xhigh"
+    },
+    "or-astra": {
+      "provider": "openrouter", "family": "openai", "wire": "~openai/gpt-astra-latest",
+      "name": "GPT Astra · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "or-gpt": {
+      "provider": "openrouter", "family": "openai", "wire": "~openai/gpt-sol-latest",
+      "name": "GPT Sol · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "or-gemini": {
+      "provider": "openrouter", "family": "google", "wire": "~google/gemini-hydrogen-latest",
+      "name": "Gemini Hydrogen · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high"
+    },
+    "or-gemini-carbon": {
+      "provider": "openrouter", "family": "google", "wire": "~google/gemini-carbon-latest",
+      "name": "Gemini Carbon · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "medium", "high"], "default_effort": "high"
+    },
+    "or-gemini-neon": {
+      "provider": "openrouter", "family": "google", "wire": "~google/gemini-neon-latest",
+      "name": "Gemini Neon · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high"
+    },
+    "or-grok": {
+      "provider": "openrouter", "family": "x-ai", "wire": "~x-ai/grok-latest",
+      "name": "Grok · OpenRouter", "context": 500000, "lead": true, "floating": true,
+      "efforts": ["high", "xhigh"], "default_effort": "high"
+    },
+    "or-kimi": {
+      "provider": "openrouter", "family": "moonshot", "wire": "~moonshotai/kimi-pro-latest",
+      "name": "Kimi Pro · OpenRouter", "context": 770000, "lead": true, "floating": true,
+      "efforts": ["low", "high", "xhigh", "max"], "default_effort": "high"
+    },
+    "or-deepseek": {
+      "provider": "openrouter", "family": "deepseek", "wire": "~deepseek/deepseek-flash-latest",
+      "name": "DeepSeek Flash · OpenRouter", "context": 1000000, "lead": true, "floating": true,
+      "efforts": ["high", "xhigh"], "default_effort": "high"
+    }
+  },
+  "aliases": {"muse-contributor": "muse-ember"},
+  "profiles": {
+    "balanced": {
+      "description": "Opus leads, Sol explores and writes, Luna handles small edits and Opus checks the strongest work.",
+      "lead": ["opus:ultracode", "astra:ultracode", "or-opus:ultracode", "muse", "qwen-max", "kimi-code", "mistral-large", "deepseek-flash"],
+      "agents": {
+        "cm-explorer": ["sol:high", "sonnet:medium", "or-deepseek:high"],
+        "cm-analyst": ["sol:xhigh", "opus:high", "or-gpt:high"],
+        "cm-analyst-strong": ["opus:xhigh", "astra:max", "or-gpt:xhigh"],
+        "cm-implementer-light": ["luna:max", "sonnet:high", "or-deepseek:high"],
+        "cm-implementer": ["sol:xhigh", "sonnet:high", "or-gpt:high"],
+        "cm-implementer-strong": ["sol:max", "opus:xhigh", "or-opus:xhigh"],
+        "cm-reviewer": ["sol:max", "opus:xhigh", "or-gemini:high"],
+        "cm-reviewer-strong": ["opus:xhigh", "astra:max", "or-grok:xhigh"]
+      }
+    },
+    "max": {
+      "description": "Fable leads and analyzes hard problems. Astra handles the strongest work and reviews, with Opus for strong review.",
+      "lead": ["fable:ultracode", "astra:ultracode", "or-opus:ultracode"],
+      "agents": {
+        "cm-explorer": ["sol:high", "sonnet:medium", "or-deepseek:high"],
+        "cm-analyst": ["sol:xhigh", "opus:high", "or-gpt:high"],
+        "cm-analyst-strong": ["fable:xhigh", "astra:max", "or-astra:max"],
+        "cm-implementer-light": ["sol:xhigh", "sonnet:high", "or-gpt:high"],
+        "cm-implementer": ["sol:xhigh", "sonnet:high", "or-gpt:high"],
+        "cm-implementer-strong": ["astra:max", "opus:xhigh", "or-opus:xhigh"],
+        "cm-reviewer": ["astra:max", "opus:xhigh", "or-gemini:high"],
+        "cm-reviewer-strong": ["opus:xhigh", "astra:max", "or-grok:xhigh"]
+      }
+    },
+    "economy": {
+      "description": "Sonnet or Sol leads. Lower-cost models handle exploration, writing and routine reviews.",
+      "lead": ["sonnet:ultracode", "sol:ultracode", "deepseek-flash", "mistral-flash", "muse-ember", "or-deepseek"],
+      "agents": {
+        "cm-explorer": ["mistral-nano:low", "deepseek-flash:low", "luna:xhigh", "haiku:medium", "muse-ember:low", "or-deepseek:high"],
+        "cm-analyst": ["mistral-flash:high", "deepseek-flash:high", "sol:xhigh", "sonnet:high", "muse-ember:high", "or-deepseek:high"],
+        "cm-analyst-strong": ["astra:xhigh", "sonnet:xhigh", "muse-ember:xhigh", "deepseek-flash:max", "mistral-flash:max", "or-gpt:high"],
+        "cm-implementer-light": ["luna:max", "haiku:high", "mistral-nano:high", "muse-ember:high", "deepseek-flash:low", "or-deepseek:high"],
+        "cm-implementer": ["deepseek-flash:high", "mistral-flash:high", "muse-ember:high", "sol:xhigh", "sonnet:high", "or-deepseek:high"],
+        "cm-implementer-strong": ["astra:xhigh", "sonnet:xhigh", "deepseek-flash:max", "mistral-flash:max", "muse-ember:xhigh", "or-gpt:high"],
+        "cm-reviewer": ["muse-ember:high", "mistral-flash:high", "deepseek-flash:high", "sol:xhigh", "haiku:high", "or-gemini:high"],
+        "cm-reviewer-strong": ["opus:high", "sol:xhigh", "muse-ember:xhigh", "mistral-flash:max", "deepseek-flash:max", "or-gpt:high"]
+      }
+    },
+    "claude": {
+      "description": "Anthropic only. Opus leads, Sonnet writes and Opus and Fable review.",
+      "lead": "opus:ultracode",
+      "agents": {
+        "cm-explorer": "sonnet:medium",
+        "cm-analyst": "opus:high",
+        "cm-analyst-strong": "opus:xhigh",
+        "cm-implementer-light": "sonnet:high",
+        "cm-implementer": "sonnet:high",
+        "cm-implementer-strong": "opus:xhigh",
+        "cm-reviewer": "opus:xhigh",
+        "cm-reviewer-strong": "fable:xhigh"
+      }
+    },
+    "openai": {
+      "description": "OpenAI only. Astra leads and takes the strongest roles. Sol takes the rest.",
+      "lead": "astra:ultracode",
+      "agents": {
+        "cm-explorer": "sol:high",
+        "cm-analyst": "sol:xhigh",
+        "cm-analyst-strong": "astra:max",
+        "cm-implementer-light": "sol:max",
+        "cm-implementer": "sol:xhigh",
+        "cm-implementer-strong": "astra:xhigh",
+        "cm-reviewer": "sol:max",
+        "cm-reviewer-strong": "astra:max"
+      }
+    },
+    "openrouter": {
+      "description": "OpenRouter only, billed per token. Opus leads, Sol and DeepSeek write, Gemini and Grok review.",
+      "lead": "or-opus:ultracode",
+      "agents": {
+        "cm-explorer": "or-deepseek:high",
+        "cm-analyst": "or-gpt:high",
+        "cm-analyst-strong": "or-gpt:xhigh",
+        "cm-implementer-light": "or-deepseek:high",
+        "cm-implementer": "or-gpt:high",
+        "cm-implementer-strong": "or-opus:xhigh",
+        "cm-reviewer": "or-gemini:high",
+        "cm-reviewer-strong": "or-grok:xhigh"
+      }
+    },
+    "direct": {
+      "description": "One lead with Claude Code's own agents.",
+      "lead": ["opus:ultracode", "astra:ultracode", "or-opus:ultracode", "muse", "qwen-max", "kimi-code", "mistral-large", "deepseek-flash"],
+      "agents": {}, "explore": "native", "plan": "native", "general_purpose": "on"
+    }
+  }
+}
