@@ -96,6 +96,16 @@ class Interface(unittest.TestCase):
         self.assertEqual(len(self.win.frames[-1][1]), 119)
         self.assertIn("Providers", self.win.frames[-1][0])
 
+    def test_dialog_clears_parent_text_inside_and_beside_its_borders(self):
+        self.win.feed("x\n")
+        self.ui.show("Parent", tui.TextView(("#" * 79 + "\n") * 20), {"x": "details"})
+        tui.Dialog("Details", "Only the dialog belongs here").run(self.ui)
+        frame = self.win.frames[-1]
+        box = [line for line in frame if line.lstrip().startswith(("┌", "│", "└"))]
+        self.assertEqual(len(box), 4)
+        self.assertNotIn("#", "".join(box))
+        self.assertIn("#", frame[2])
+
     def test_input_edits_and_masks_even_when_unfocused(self):
         field = tui.TextInput(masked=True)
         self.win.feed("qyn秘密", curses.KEY_LEFT, "z", 8, "\t\t\n")
