@@ -95,10 +95,12 @@ Unedited built-ins get new defaults; edited copies hide the originals.
 To recover a built-in, copy your edits to another name, then remove your copy
 under the original name.
 
-Check custom endpoints and key names, especially Mistral, now built in.
+Check your own servers in Providers (**c**). Mistral is now built in and
+keeps your key: check that `charmer providers list` shows it connected.
 Keyed servers need HTTPS. Older session formats, static headers, network
 rules, approvals and test results don't carry over. `astra` now selects
-GPT-6.3. Check scripts against the [new JSON fields](cli.md#json-output).
+GPT-6.3 and `muse-contributor` Muse Ember 1.1. Check scripts against the
+[new JSON fields](cli.md#json-output).
 
 ### Go back to 2.6.1
 

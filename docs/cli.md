@@ -20,7 +20,8 @@ Pass Claude Code arguments after `--`, for example
 `charmer --profile balanced -- -p "What does this project do?"`. Print mode
 skips folder trust. For `-p`, pipes or redirected output, specify a profile,
 model or session. Don't override models, effort, agents, settings, session
-identity, plugins or system prompts after `--`.
+identity, plugins or system prompts after `--`. With a non-Claude model,
+`-p` can print a `[claude-code:unrecognized_model]` line on stderr; ignore it.
 
 `--print-launch` previews the folder and command without starting a session
 or testing provider access. Previews include any prompt after `--`.
