@@ -115,7 +115,7 @@ def run():
     home = util.config_dir()
     cfg = _old_root("XDG_CONFIG_HOME", home)
     state = _old_root("XDG_STATE_HOME", util.state_dir())
-    skipped, notes = [], []
+    skipped, kept = [], []
 
     def skip(path):
         skipped.append("session record" if path.parent.name == "sessions" else path.name)
@@ -178,7 +178,7 @@ def run():
                         continue
                     new["profiles"][name] = _profile(doc, bindings)
                     if name in cat.profiles:
-                        notes.append(f"{name} replaces the built-in profile; restore it with charmer profile rm {name}")
+                        kept.append(name)
                 elif doc["version"] == 4 and doc["managed_id"] == name:
                     dest = util.state_dir() / "records" / path.name
                     if not dest.exists():
@@ -200,7 +200,10 @@ def run():
         text += " imported from charmer 2.6.1"
         if skipped:  # Many unreadable session records become one entry.
             text += "; skipped: " + ", ".join(f"{n} {name}s" if n > 1 else name for name, n in Counter(skipped).items())
-        new["imported"] = {"from": "2.6.1", "at": util.now(), "summary": util.clean(". ".join([text, *notes]))}
+        if kept:  # Removing an edited copy is the user's choice: say what it deletes.
+            text += (f". Kept your own {', '.join(kept)} instead of the built-in; "
+                     "charmer profile rm NAME deletes yours and brings the built-in back")
+        new["imported"] = {"from": "2.6.1", "at": util.now(), "summary": util.clean(text)}
     print(new["imported"]["summary"], file=sys.stderr)
     return new["imported"]
 

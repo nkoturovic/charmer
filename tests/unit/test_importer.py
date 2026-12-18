@@ -114,7 +114,8 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(util.read_json(self.records / pending.name)["profile"], "max")
         self.assertNotIn(".old.json", text)
         self.assertNotIn("early", text)
-        for detail in ("charmer profile rm direct", "2 session records", "bad.json", "qualification evidence"):
+        for detail in ("Kept your own direct instead of the built-in; charmer profile rm NAME deletes yours",
+                       "2 session records", "bad.json", "qualification evidence"):
             self.assertIn(detail, text)
         self.assertEqual(hashes(other), before)
 
