@@ -1,0 +1,8 @@
+{
+  "version": 2, "name": "workshop", "description": "Example project",
+  "lead": {"model": "custom-lab", "effort": "high"},
+  "agents": {"cm-reviewer": {"use": "checker"}, "cm-implementer": {"model": "sol", "effort": "xhigh"}},
+  "primary_provider": "openai", "lead_providers": ["workshop"],
+  "native_agents": {"explore": "native", "plan": "off", "general_purpose": "off"},
+  "workflows": "off", "settings_overrides": {"compaction_percent": 85}
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "provider": {
+    "kind": "anthropic-compatible", "display": "Workshop", "base_url": "https://lab.example",
+    "auth": {"kind": "header", "header": "x-api-key", "secret_ref": "env:LAB_API_KEY"},
+    "headers": {"X-Client": "example"}, "independence_family": "example",
+    "listing": {"url": "https://lab.example/v1/models", "auth": "provider", "shape": "anthropic"}
+  },
+  "lines": {
+    "custom-lab": {
+      "wire_model": "lab-v1", "display": "Lab", "efforts": {"high": "high"}, "default_effort": "high",
+      "context": {"declared_tokens": 200000, "source": "operator"}
+    }
+  }
+}

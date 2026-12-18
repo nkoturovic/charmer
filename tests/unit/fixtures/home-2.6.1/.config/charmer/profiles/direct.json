@@ -1,0 +1,7 @@
+{
+  "version": 2, "name": "direct", "seed": {"id": "direct", "version": 1},
+  "description": "Opus lead only; no agents",
+  "lead": {"model": "opus", "effort": "ultracode"}, "agents": {},
+  "lead_providers": ["anthropic"], "workflows": "native",
+  "native_agents": {"explore": "native", "plan": "native", "general_purpose": "on"}
+}

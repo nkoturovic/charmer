@@ -1,0 +1,20 @@
+{
+  "version": 4, "managed_id": "11111111-1111-4111-8111-111111111111",
+  "runtime_session_id": "55555555-5555-4555-8555-555555555555", "runtime_aliases": [], "pending_forks": [],
+  "identity_state": "authoritative", "last_event_source": "clear", "launch_epoch": 3, "lineup_generation": 2,
+  "cwd": "/example/project", "title": "Example", "profile": "direct", "follow": true,
+  "applied": {
+    "lead": {"key": "opus", "generation": "5", "effort": "ultracode", "selector": "claude-opus-5[1m]", "env": {},
+             "compaction": {"window": 500000, "trigger": 393600, "percent": 82, "scalar": 200000}},
+    "agents": {}, "native_agents": {"explore": "native", "plan": "native", "general_purpose": "on"},
+    "workflows": "native", "lead_providers": ["anthropic"], "no_subagents": false, "settings_overrides": {},
+    "settings": {"version": 1, "providers_enabled": {"anthropic": true}, "admitted_lines": [], "compaction_percent": 82,
+                 "explore_inherit_cap_disabled": true, "review_round_cap": 3, "workflow_default_binding": null}
+  },
+  "applied_hash": "sha256:07cc083c72454c828e3994d12e55b22fce66cfa7f87e9290b626d82045ae2182", "lead_class": "large",
+  "scope_lead": {"key": "opus", "effort": "ultracode", "selector": "claude-opus-5[1m]"},
+  "launch_fence": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "catalog_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "catalog_version": 46, "launcher_version": "2.6.1", "forked_from": null, "migrated_from_version": null,
+  "created_at": "2026-11-19T09:00:00Z", "last_seen_at": "2026-11-20T10:00:00Z"
+}

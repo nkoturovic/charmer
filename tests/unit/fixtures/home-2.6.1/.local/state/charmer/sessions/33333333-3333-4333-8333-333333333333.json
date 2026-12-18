@@ -1,0 +1,27 @@
+{
+  "version": 4, "managed_id": "33333333-3333-4333-8333-333333333333",
+  "runtime_session_id": "33333333-3333-4333-8333-333333333333", "runtime_aliases": [], "pending_forks": [],
+  "identity_state": "authoritative", "last_event_source": "end", "launch_epoch": 1, "lineup_generation": 1,
+  "cwd": "/example/project", "profile": "direct", "follow": true,
+  "applied": {
+    "lead": {"key": "opus", "generation": "5", "effort": "ultracode", "selector": "claude-opus-5[1m]", "env": {},
+             "compaction": {"window": 500000, "trigger": 393600, "percent": 82, "scalar": 200000}},
+    "agents": {}, "native_agents": {"explore": "native", "plan": "native", "general_purpose": "on"},
+    "workflows": "native", "lead_providers": ["anthropic"], "no_subagents": false, "settings_overrides": {},
+    "settings": {"version": 1, "providers_enabled": {"anthropic": true}, "admitted_lines": [], "compaction_percent": 82,
+                 "explore_inherit_cap_disabled": true, "review_round_cap": 3, "workflow_default_binding": null}
+  },
+  "pending": {
+    "requested_at": "2026-11-19T10:30:00Z", "kind": "lineup", "profile": null, "follow": false,
+    "document": {"version": 2, "name": "ad-hoc", "lead": {"model": "sol", "effort": "high"},
+                 "agents": {"cm-analyst": {"use": "checker"}}, "workflows": "off",
+                 "native_agents": {"explore": "native", "plan": "off", "general_purpose": "off"}},
+    "reasons": ["Workflows changed"]
+  },
+  "applied_hash": "sha256:07cc083c72454c828e3994d12e55b22fce66cfa7f87e9290b626d82045ae2182", "lead_class": "large",
+  "scope_lead": {"key": "opus", "effort": "ultracode", "selector": "claude-opus-5[1m]"},
+  "launch_fence": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "catalog_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "catalog_version": 46, "launcher_version": "2.6.1", "forked_from": null, "migrated_from_version": null,
+  "created_at": "2026-11-19T10:00:00Z", "last_seen_at": "2026-11-19T11:00:00Z"
+}

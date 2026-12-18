@@ -1,0 +1,4 @@
+{
+  "version": 1, "compaction_percent": 82, "review_round_cap": 3,
+  "providers": {"kimi": {"enabled": false}, "openai": {"enabled": true}}, "admitted_lines": ["custom-lab"]
+}
