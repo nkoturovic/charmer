@@ -195,12 +195,13 @@ def _publish(running=False):
 
 
 def find():
-    installed = util.install_root() / "versions/*/libexec/charmer/cli-proxy-api"
+    # Compare real paths, as binary() returns one: the home folder can be a link.
+    installed = util.install_root().resolve() / "versions/*/libexec/charmer/cli-proxy-api"
     current = binary()
     for pid, uid, argv in util.processes():
         if uid != os.getuid() or "--config" not in (argv[0] if len(argv) == 1 else argv):
             continue
-        exe = Path(argv[0].partition(" --config ")[0])
+        exe = Path(argv[0].partition(" --config ")[0]).resolve()
         if exe != current and not exe.match(str(installed)):
             continue
         # Sign-in uses the same executable and config, but is not a server.
@@ -460,7 +461,7 @@ def status():
     result["pid"] = gateway.pid
     bundle = gateway.exe.parent.parent.parent
     manifest = util.read_json(bundle / "MANIFEST.json", {})
-    version = bundle.name if bundle.parent == util.install_root() / "versions" else "source"
+    version = bundle.name if bundle.parent == util.install_root().resolve() / "versions" else "source"
     result["version"] = manifest.get("gateway", {}).get("version", version)
     if gateway.kind == "charmer2":
         result["state"] = "charmer 2 gateway"

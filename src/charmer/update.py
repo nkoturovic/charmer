@@ -201,7 +201,7 @@ def _switch(root, old, new):
 def _in_use(folder):
     from charmer import gateway
     running = gateway.find()
-    return running and Path(running.exe).is_relative_to(folder)
+    return running and Path(running.exe).is_relative_to(folder.resolve())
 
 
 def _publish(bundle, version):

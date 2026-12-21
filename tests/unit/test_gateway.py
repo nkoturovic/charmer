@@ -299,6 +299,20 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(gateway.find().kind, "charmer2")
         self.assertEqual(gateway.status()["state"], "charmer 2 gateway")
 
+    def test_a_linked_home_folder_still_finds_an_older_version(self):
+        real, link = util.home().resolve(), util.home().with_name(util.home().name + "-link")
+        link.symlink_to(real)
+        self.addCleanup(link.unlink)
+        with patch.dict(os.environ, HOME=str(link)):
+            exe = real / self.installed("3.0.1").relative_to(link)  # binary() starts it by its real path
+            argv = [str(exe), "--config", str(gateway.config_path())]
+            util.processes.return_value = [(1234, os.getuid(), argv)]
+            self.assertEqual(gateway.find(), gateway.Gateway(1234, "ours", exe))
+            self.assertEqual(gateway.status()["version"], "3.0.1")
+            old = [str(self.installed("2.6.1")), "--config", str(util.config_dir() / "config.yaml")]
+            util.processes.return_value = [(1235, os.getuid(), old)]
+            self.assertEqual(gateway.find().kind, "charmer2")
+
     def test_foreign_port_gets_no_request_or_signal(self):
         gateway.apply()
         self.listen()

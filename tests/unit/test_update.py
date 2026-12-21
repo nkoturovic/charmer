@@ -350,6 +350,14 @@ class Releases(Home):
         self.assertEqual(error.exception.message, "no previous version is installed")
         self.assertEqual(error.exception.fix, "charmer update --check")
 
+    def test_a_version_in_use_is_recognized_through_a_linked_home(self):
+        live = self.installed("2.5.0", link=None)
+        link = self.home.with_name(self.home.name + "-link")
+        link.symlink_to(self.home)
+        self.addCleanup(link.unlink)
+        self.gateway.find.return_value = mock.Mock(exe=live.resolve() / "libexec/charmer/cli-proxy-api")
+        self.assertTrue(update._in_use(link / live.relative_to(self.home)))
+
     def test_legacy_rollback(self):
         self.installed("2.6.1", link="previous")
         scope = util.state_dir() / "scopes/test-id"
