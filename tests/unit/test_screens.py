@@ -181,13 +181,16 @@ class Screens(unittest.TestCase):
         self.assertRegex(picker, r"mistral-large\s+[\d,]+\s+medium")  # opens on the session's lead and effort
         saved = sessions.load(rec["id"])
         self.assertEqual((saved["lineup"], saved["lead"], saved["no_subagents"]), ({"agents": {}, "lead": "mistral-flash:high"}, None, True))
+        self.play("se\nqq")
+        saved = sessions.load(rec["id"])
+        self.assertEqual((saved["profile"], saved["lineup"], saved["no_subagents"]), ("balanced", None, False))
 
     def test_unavailable_lead_offers_ready_profiles_without_writing(self):
-        rec = sessions.new(Path.cwd(), lineup={"lead": "removed"})
+        rec = sessions.new(Path.cwd(), lineup={"lead": "removed"}, no_subagents=True)
         sessions.save(rec)
         target = self.play("s\n\n")
         self.assertEqual(target.action, "resume")
-        self.assertEqual(target.session["profile"], "balanced")
+        self.assertEqual((target.session["profile"], target.session["no_subagents"]), ("balanced", False))
         self.assertEqual(sessions.load(rec["id"]), rec)
 
     def test_user_wording_and_unwrapped_consent_paragraphs(self):

@@ -31,6 +31,27 @@ class LiveProfileTest(unittest.TestCase):
         self.assertTrue(lines[2].startswith("Profile: economy ·"), lines[2])
         self.assertIn("Opus 5.5 · ultracode ·", lines[lines.index("## Lead") + 1])
 
+    def test_no_subagents_profile_clears_flag_without_live_agent_rewrite(self):
+        cat = catalog.load()
+        connected = {"anthropic": "account", "openai": "account"}
+        rec = sessions.new(self.folder.parent, profile="direct", no_subagents=True)
+        sessions.save(rec)
+        folder = scope.write(rec, profiles.for_record(rec, cat, connected), cat, connected)
+        self.assertIn("Agent", util.read_json(folder / "settings.json")["permissions"]["deny"])
+        result = lineup.run("profile economy", rec["id"])
+        self.assertIn("Saved: lead, native agents, workflows and window. Applies at the next resume", result)
+        self.assertNotIn(", agents.", result)
+        self.assertNotIn("/reload-plugins", result)
+        self.assertEqual(list((folder / ".claude/agents").glob("cm-*.md")), [])
+        saved = sessions.load(rec["id"])
+        self.assertEqual((saved["profile"], saved["no_subagents"], saved["generation"]), ("economy", False, 1))
+        follow = lineup.run("set explorer=sol:high", rec["id"])
+        self.assertIn("Saved: cm-explorer", follow)
+        self.assertIn("next resume", follow)
+        self.assertNotIn("/reload-plugins", follow)
+        self.assertEqual(list((folder / ".claude/agents").glob("cm-*.md")), [])
+        self.assertEqual(sessions.load(rec["id"])["lineup"]["agents"]["cm-explorer"], "sol:high")
+
 
 class LineupTest(unittest.TestCase):
     def setUp(self):

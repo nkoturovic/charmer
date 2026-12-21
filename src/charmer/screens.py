@@ -426,7 +426,7 @@ def _resume(ui, rec, action):
         if pick is None:
             return None
         if pick < len(ready):
-            rec = dict(rec, profile=ready[pick], lineup=None, lead=None)
+            rec = dict(rec, profile=ready[pick], lineup=None, lead=None, no_subagents=False)
         elif ref := _picker(ui, "lead", "Choose a lead"):
             rec = dict(rec, profile=None, lineup={"lead": ref}, lead=None)
         else:
@@ -455,7 +455,7 @@ def _next_lineup(ui, rec):
     with records.lock(rec["id"]):
         current = records.load(rec["id"])
         if pick < len(names):
-            current.update(profile=names[pick], lineup=None, lead=None)
+            current.update(profile=names[pick], lineup=None, lead=None, no_subagents=False)
         else:
             doc = current["lineup"] or profiles.get(current["profile"])
             doc.pop("seed", None)

@@ -30,7 +30,7 @@ def request(rec, words):
         raise CharmerError("unknown /cm request", "use /cm show, profile NAME, set ROLE=MODEL[:EFFORT] or unset ROLE")
     verb, arg = words
     if verb == "profile":
-        rec.update(profile=arg, lineup=None, lead=None)
+        rec.update(profile=arg, lineup=None, lead=None, no_subagents=False)
         return profiles.get(arg), None
     slot, sep, ref = arg.partition("=")
     if verb == "set" and not re.fullmatch(r"[a-z0-9.-]+(:[a-z0-9-]+)?", ref):
@@ -88,8 +88,10 @@ def _change(rec, folder, words):
     updated = ""
     if role == "lead":
         later.append(role)
-    elif not rec["no_subagents"]:
-        settings = util.read_json(folder / "settings.json")
+    elif "Agent" in (settings := util.read_json(folder / "settings.json")).get("permissions", {}).get("deny", []):
+        if role:
+            later.append(role)
+    else:
         lead = switched or settings["model"]
         live = _active(folder, cat, lead)
         if previous and previous.effort and catalog.alias(previous.selector.lower()) == catalog.alias(lead.lower()):
