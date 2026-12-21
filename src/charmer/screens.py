@@ -904,6 +904,8 @@ def _settings(ui):
             continue
         with catalog.edit_config() as config:
             config["settings"].update(changes)
-        if "port" in changes or "proxy" in changes:
+        if "port" in changes:
             return "! Saved. Restart the gateway to apply."
+        if changes.keys() & {"proxy", "key_file"}:
+            gateway.apply()  # The running gateway takes these without a restart.
         return "✓ Settings saved."

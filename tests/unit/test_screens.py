@@ -417,6 +417,12 @@ class Screens(unittest.TestCase):
         self.assertTrue(any("! compact_percent must be a whole number from 60 to 95" in "\n".join(f) for f in self.win.frames))
         self.assertEqual(catalog.config()["settings"]["port"], 9876)
         self.assertIn("Restart the gateway", self.win.frames[-1][-3])
+        self.apply.assert_not_called()
+        self.play("o\t\thttp://localhost:8080\x13q")
+        self.assertIn("✓ Settings saved.", self.win.frames[-1][-3])
+        self.apply.assert_called_once_with()
+        self.play("o\t\t\t~/other.env\x13q")
+        self.assertEqual(self.apply.call_count, 2)
 
     def test_card_help_fit_and_long_effort_separation(self):
         with catalog.edit_config() as doc:

@@ -58,7 +58,7 @@ is deleted. This choice affects **all sessions** using that provider.
 | `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` |
 
 To use an existing key file, press **o** and set **Key file** to an absolute
-path or `~/…`. Save with **Ctrl-S** and restart the gateway between turns.
+path or `~/…` and save with **Ctrl-S**. The running gateway uses it at once.
 This selects the file, not a copy. **x** or `providers rm-key` edits it too,
 affecting every provider using that entry.
 

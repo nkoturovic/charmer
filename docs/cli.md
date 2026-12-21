@@ -166,7 +166,8 @@ sessions still using it. `logs` shows the last 50 lines by default.
 A fresh install saves the first free port in 18317–18336. In Settings (**o**)
 choose a different port (1024–65535) or set **Proxy** to `scheme://host:port`
 (`http`, `https`, `socks5`, `socks5h`; no credentials). The gateway doesn't
-inherit shell proxies. Save, restart and resume sessions using the old port.
+inherit shell proxies. A new proxy applies as soon as you save. After a new
+port, restart the gateway and resume sessions using the old one.
 Keep `127.0.0.1,localhost,::1` in your proxy bypass list.
 
 ### Optional service
