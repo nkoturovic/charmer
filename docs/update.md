@@ -71,7 +71,7 @@ extra steps.
 2. Run `charmer update` and confirm. Check `charmer --version`. Run `charmer`
    and read the import notice **before launching**. Check skipped items,
    providers and profiles. Exit the card.
-3. Run `charmer gateway restart` under 3.0. It stops the old gateway and
+3. Run `charmer gateway restart` under charmer 3. It stops the old gateway and
    disables its user service if present. If any old sessions remain, cancel
    and exit them first or they can lose access to their models.
 4. Run `charmer doctor`, reconnect if needed and resume with `charmer -r`.
@@ -114,8 +114,8 @@ returns to that 3.x release, not to 2.6.1.
    gateway, not a still-running 2.6.1 gateway. It restores the old service
    if it previously stopped or disabled it.
 2. Under 2.6.1 run `charmer gateway restart`, then `charmer doctor --repair-all`.
-   Check sign-ins. To return to 3.0 while retained, roll back again and
-   repeat the gateway switch.
+   Check sign-ins. To return to charmer 3 while it is kept, roll back again
+   and repeat the gateway switch.
 
 Each version sees its own profiles and session records. 2.6.1 won't list
 new 3.x sessions. Later 2.6.1 edits aren't imported again. Both versions
