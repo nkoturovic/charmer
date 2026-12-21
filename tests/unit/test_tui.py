@@ -258,6 +258,15 @@ class Interface(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.ui.key()
 
+    @patch.object(os, "isatty", return_value=True)
+    def test_key_resets_utf8_decoder_after_invalid_bytes_and_named_keys(self, _):
+        self.win.feed(0xe7, ord("a"), "b", 0xe7, 27, "界")
+        with self.assertRaises(util.CharmerError):
+            self.ui.key()
+        self.assertEqual(self.ui.key(), "b")
+        self.assertEqual(self.ui.key(), "Esc")
+        self.assertEqual(self.ui.key(), "界")
+
 
 class Session(unittest.TestCase):
     def setUp(self):

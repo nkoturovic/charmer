@@ -148,13 +148,17 @@ class Frame:
             if code == -1 and not os.isatty(0):  # A disconnected terminal returns ERR without waiting.
                 raise curses.error
             if code == 3:
+                self.decoder.reset()
                 raise KeyboardInterrupt
             if code in names:
+                if names[code] != "Resize":
+                    self.decoder.reset()
                 return names[code]
             if 32 <= code <= 255:
                 try:
                     char = self.decoder.decode(bytes([code]))
                 except UnicodeError:
+                    self.decoder.reset()
                     raise util.CharmerError("could not read that character", "use a UTF-8 terminal") from None
                 if char:
                     return char
