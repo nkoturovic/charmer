@@ -361,7 +361,7 @@ def uninstall(keep_credentials, confirm, yes=False):
         return
     if (util.home() / ".config/systemd/user/charmer-gateway.service").exists():
         _unit("disable", "--now")
-    gateway.stop()
+    gateway.stop(yes=yes)
     for name in ("charmer", "charmer-proxy"):
         shim = util.home() / ".local/bin" / name
         if _marked(shim):

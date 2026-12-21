@@ -462,6 +462,7 @@ class Installation(Home):
         confirm = mock.Mock(return_value=False)
         result = update.uninstall(False, confirm, yes=True)
         self.assertIn("keys and sign-ins", result)
+        self.gateway.stop.assert_called_once_with(yes=True)
         confirm.assert_called_once()
         self.assertIn("sign-ins", confirm.call_args.args[0])
         self.assertTrue(all(p.is_file() for p in (outside, token, old, auth, foreign)))
