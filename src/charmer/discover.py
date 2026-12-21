@@ -8,7 +8,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from charmer import __version__, catalog, creds, gateway, net, update, util
+from charmer import __version__, catalog, creds, gateway, importer, net, update, util
 from charmer.util import CharmerError
 
 _CATALOG = "https://raw.githubusercontent.com/nkoturovic/charmer/catalog/catalog.json"
@@ -191,7 +191,8 @@ def refresh(force=False, *, schedule=False, progress=None):
                         util.write_private(catalog.update_path().with_suffix(".json.sshsig"), sig)
                         util.write_private(catalog.update_path(), raw)
                     cat = catalog.load()
-                    gateway.apply()
+                    if not importer.needed():  # Applying creates charmer.json, and that would cancel the import.
+                        gateway.apply()
         except _ERRORS as exc:
             if getattr(exc, "status", None) != 404:  # 404: no catalog update has been published.
                 state["errors"]["catalog"] = "catalog update: " + getattr(exc, "message", "not valid")

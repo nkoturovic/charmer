@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from charmer import __version__, catalog, creds, discover, gateway, net, update, util
+from charmer import __version__, catalog, cli, creds, discover, gateway, importer, net, update, util
 from charmer.discover import Found
 
 FIXTURES = Path(__file__).parent / "fixtures/listings"
@@ -14,6 +14,7 @@ SERIES = __version__.rsplit(".", 1)[0]
 CATALOG = "https://raw.githubusercontent.com/nkoturovic/charmer/catalog/catalog.json"
 REGISTRY = "https://raw.githubusercontent.com/router-for-me/models/refs/heads/main/models.json"
 LOCAL = {"kind": "openai", "name": "Local", "base_url": "http://box.lan/v1", "family": "local"}
+APPLY = gateway.apply
 
 
 class DiscoverTest(unittest.TestCase):
@@ -340,8 +341,23 @@ class DiscoverTest(unittest.TestCase):
         with patch.object(util, "lock", lambda p, wait=10: lock(p, 0)):
             self.assertEqual(discover.refresh(force=True)["errors"].get("catalog"), None)
 
+    def test_a_background_refresh_leaves_the_import_to_do(self):
+        publish, _ = self.signer()
+        publish(3)
+        self.apply.side_effect = APPLY
+        util.write_json(util.config_dir() / "choices.json", {"window_ceiling": 400000})
+        self.assertEqual(cli.main(["refresh", "--background"]), 0)
+        self.assertEqual((catalog.load().serial, discover.saved()["errors"]), (3, {}))
+        self.assertTrue(importer.needed())
+        self.assertEqual([p.name for p in util.config_dir().glob("*") if p.suffix != ".lock"], ["choices.json"])
+        with patch("sys.stderr"):
+            importer.run()
+        self.assertEqual(catalog.config()["settings"]["window_ceiling"], 400000)
+
     def test_signed_catalog(self):
         sign, bad = self.signer()
+        with catalog.edit_config():
+            pass  # Before the import, an update is not applied.
 
         def publish(*args, **kwargs):
             sign(*args, **kwargs)
