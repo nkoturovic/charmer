@@ -3,6 +3,32 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/). Earlier
 releases: [2.6.1 changelog](https://github.com/nkoturovic/charmer/blob/v2.6.1/CHANGELOG.md).
 
+## [3.1.0] — 2026-12-21
+
+### Added
+- Billing labels (`sub`, `plan`, `local`, `api`) next to provider names on the launch card, in session details and in
+  model pickers; own providers can declare `"billing": "plan"` or `"api"`.
+- Provider details (**c**, then **Enter**) now show the name of the key a provider uses (`Key name:`), and the API
+  address also for Anthropic and OpenAI when they use an API key. Model details show the model family (`Family:`).
+
+### Changed
+- Session details (**s**, then **v**) now open full-width so lineup rows do not wrap.
+- Pinned Claude Code `2.1.353` (fixes sessions after the starting folder is renamed or removed and prevents attached
+  images and files from being dropped in long gateway sessions).
+
+### Fixed
+- Choosing a named profile for a session started with `--no-subagents` now turns Claude Code's own agents and
+  workflows back on from the next resume wherever you choose it: `/cm profile NAME`, Sessions **e**, and the profile
+  offered when a session's previous lead is unavailable (`charmer -r SESSION --profile NAME` already did). After
+  `/cm profile NAME` in such a session, `/cm set` and `/cm unset` for an agent are saved for the next resume.
+- Provider connection tests now use the same check from the command line and the Providers screen, with accurate
+  guidance for signed-in accounts and servers that need no key.
+- Effort names for added models now sort from `low` to `max` instead of alphabetically.
+
+### Going back
+charmer keeps one earlier version. If you update from 3.0.1, `charmer update --rollback` then returns to 3.0.1, and
+the version kept until now (3.0.0 or 2.6.1) is removed.
+
 ## [3.0.1] — 2026-12-18
 
 ### Added
