@@ -468,9 +468,10 @@ def _next_lineup(ui, rec):
         role = "cm-" + label
         if (ref := _picker(ui, role, label)) is None:
             return ""
-    with records.lock(rec["id"]):
+    with catalog.lock(), records.lock(rec["id"]):
         current = records.load(rec["id"])
         if pick < len(names):
+            profiles.get(names[pick])  # It can have been renamed or removed since it was listed.
             current.update(profile=names[pick], lineup=None, lead=None, no_subagents=False)
         else:
             doc = current["lineup"] or profiles.get(current["profile"])

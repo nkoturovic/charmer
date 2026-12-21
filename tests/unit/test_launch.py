@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import ANY, call, patch
 
 import charmer
-from charmer import catalog, gateway, launch, scope, util
+from charmer import catalog, gateway, launch, profiles, scope, util
 from charmer.launch import Target, prepare
 from charmer.util import CharmerError
 
@@ -215,6 +215,24 @@ class LaunchTest(unittest.TestCase):
             launch.perform(plan)
         self.assertEqual(caught.exception.fix, "charmer providers sign-in chatgpt")
         self.assertEqual(self.gateway.mock_calls, [])
+
+    def test_a_profile_renamed_or_removed_since_the_plan_is_not_saved_again(self):
+        self.parent["profile"] = "mine"
+        for change, args in ((profiles.rename, ("mine", "work")), (profiles.remove, ("mine",))):
+            for target in (Target(profile="mine", cwd=self.cwd), Target("resume", session=self.parent),
+                           Target("fork", session=self.parent)):
+                profiles.save("mine", {"lead": "sol"})
+                plan = prepare(target, [])
+                # It happens as late as it can: when the session is about to be written.
+                self.gateway.apply.side_effect = lambda: change(*args)
+                with self.subTest(change=change, action=target.action), \
+                        self.assertRaisesRegex(CharmerError, "unknown profile: mine"):
+                    launch.perform(plan)
+                self.assertFalse(scope.dir_for(plan.record["id"]).exists())
+                if "work" in profiles.names():
+                    profiles.remove("work")
+        self.sessions.save.assert_not_called()
+        self.exec.assert_not_called()
 
     def test_exec_failure_cleanup(self):
         def forget(record):

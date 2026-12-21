@@ -184,9 +184,11 @@ def perform(plan):
         if name and name[1] in plan.lineup.agents:
             raise CharmerError(f"{clean(path)} already defines {name[1]}", "rename the project agent, then try again")
     record = plan.record
-    with sessions.lock(record["id"]):
+    with catalog.lock(), sessions.lock(record["id"]):
         if plan.action != "fork" and sessions.running(record):
             raise CharmerError("this session is running", "exit it before resuming, or use --fork")
+        if record["profile"]:
+            profiles.get(record["profile"])  # It can have been renamed or removed since the plan was made.
         scope.write(record, plan.lineup, plan.cat, connected)
         record["last_used"] = util.now()
         sessions.save(record)

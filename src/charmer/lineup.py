@@ -128,7 +128,7 @@ def run(request, session_id):
 
         if not session_id:
             return "Use /cm inside a charmer session."
-        with sessions.lock(session_id):
+        with catalog.lock(), sessions.lock(session_id):
             rec = sessions.load(session_id)
             folder = scope.dir_for(session_id)
             words = request.split()

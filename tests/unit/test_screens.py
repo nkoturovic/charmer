@@ -275,6 +275,23 @@ class Screens(unittest.TestCase):
         saved = sessions.load(rec["id"])
         self.assertEqual((saved["profile"], saved["lineup"], saved["no_subagents"]), ("balanced", None, False))
 
+    def test_the_next_lineup_is_not_a_profile_renamed_or_removed_meanwhile(self):
+        rec = sessions.new(Path.cwd(), profile="direct")
+        sessions.save(rec)
+        choose = tui.choose
+        for change, args in ((profiles.rename, ("mine", "work")), (profiles.remove, ("mine",))):
+            profiles.save("mine", {"lead": "mistral-large"})
+
+            def late(title, rows, *rest):
+                pick = choose(title, rows, *rest)
+                change(*args)
+                return pick
+
+            with self.subTest(change=change), patch.object(tui, "choose", late):
+                self.play("se/mine\n\nqq")
+                self.assertIn("unknown profile: mine", self.win.frames[-2][-3])
+                self.assertEqual(sessions.load(rec["id"]), rec)
+
     def test_unavailable_lead_offers_ready_profiles_without_writing(self):
         rec = sessions.new(Path.cwd(), lineup={"lead": "removed"}, no_subagents=True)
         sessions.save(rec)

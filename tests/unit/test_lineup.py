@@ -31,6 +31,39 @@ class LiveProfileTest(unittest.TestCase):
         self.assertTrue(lines[2].startswith("Profile: economy ·"), lines[2])
         self.assertIn("Opus 5.6 · ultracode ·", lines[lines.index("## Lead") + 1])
 
+    def test_no_session_takes_up_a_profile_while_it_is_renamed_or_removed(self):
+        save, lock, rec = sessions.save, util.lock, sessions.load(self.sid)
+        profiles.save("mine", {"lead": "sol"})
+        follower = sessions.new("/", profile="mine")
+        full = OSError(28, "No space left on device")
+        for change, args, error in ((profiles.rename, ("mine", "work"), full), (profiles.remove, ("mine",), full),
+                                    (profiles.rename, ("mine", "work"), None), (profiles.remove, ("work",), None)):
+            save(dict(follower, profile=args[0]))
+            answers = []
+
+            def meanwhile(changed):
+                save(changed)
+                if not answers:  # The first change: both names exist now, and one of them is about to go.
+                    answers.extend(lineup.run(f"profile {name}", self.sid) for name in ("mine", "work"))
+                    if error:
+                        raise error
+
+            with self.subTest(change=change, error=error), patch.object(sessions, "save", meanwhile), \
+                    patch.object(util, "lock", lambda path, wait=10.0: lock(path, 0)):
+                try:
+                    change(*args)
+                except OSError as exc:
+                    self.assertIs(exc, error)
+                for answer in answers:
+                    self.assertIn("charmer.json.lock is held by another charmer command", answer)
+                self.assertEqual(len(answers), 2)
+            self.assertEqual(sessions.load(self.sid), rec)
+            for i in (self.sid, follower["id"]):
+                profiles.for_record(sessions.load(i), catalog.load(), {"openai", "anthropic"})
+            gone = "work" if error else args[0]
+            self.assertIn(f"unknown profile: {gone}", lineup.run(f"profile {gone}", self.sid))
+            self.assertEqual(sessions.load(self.sid), rec)
+
     def test_no_subagents_profile_clears_flag_without_live_agent_rewrite(self):
         cat = catalog.load()
         connected = {"anthropic": "account", "openai": "account"}

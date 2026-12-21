@@ -99,7 +99,8 @@ def config():
 
 
 def lock():
-    """For every change to charmer.json, and for saving an update that was checked against it."""
+    """For every change to charmer.json, for saving an update that was checked against it, and for giving a session a
+    profile, which must not be renamed or removed meanwhile. Take it before a session's lock, never after."""
     return util.lock(util.config_dir() / "charmer.json.lock")
 
 
