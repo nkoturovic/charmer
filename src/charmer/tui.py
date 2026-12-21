@@ -518,6 +518,16 @@ def choose(title, rows, empty="Nothing to choose from."):
             return answer - 1
 
 
+@contextmanager
+def waiting(text):
+    """Name a wait on the network. Ctrl-C stops that and returns to the screen."""
+    status(text)
+    try:
+        yield
+    except KeyboardInterrupt:
+        raise util.CharmerError("cancelled") from None
+
+
 def status(text):
     suffix = _text(" · Ctrl-C cancels")
     if _ui:

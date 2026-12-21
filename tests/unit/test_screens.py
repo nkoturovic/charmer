@@ -316,6 +316,16 @@ class Screens(unittest.TestCase):
         self.assertIn("could not be read (HTTP 401)", next(line for line in row if "Kimi" in line))
         self.assertNotIn("✓ Checked for new models.", self.win.writes)
 
+    def test_ctrl_c_stops_a_wait_and_not_charmer(self):
+        with patch.object(discover, "refresh", side_effect=KeyboardInterrupt), patch.object(discover, "listing", side_effect=KeyboardInterrupt):
+            for keys in ("cuqq", "c/mistral\ntqq"):
+                self.win.frames.clear()
+                self.play(keys)
+                self.assertIn("  ✗ cancelled", [f[-3] for f in self.win.frames])
+                self.assertIn("balanced · profile", self.win.frames[-1][1])
+        with self.assertRaises(KeyboardInterrupt):
+            self.play("c\x03")
+
     def test_multiple_refresh_failures_keep_update_sentences_and_give_fixes(self):
         with catalog.edit_config() as config:
             config["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")

@@ -57,8 +57,8 @@ def _acquire():
         question = f"Download Claude Code {pin.version} ({pin.size / 1e6:.0f} MB) from downloads.claude.ai?"
         action = "Download"
     if tui.confirm("Get Claude Code", question, action, False):
-        tui.status("Getting Claude Code")
-        claude.ensure(source, confirm=lambda _: True, progress=_progress)
+        with tui.waiting("Getting Claude Code"):
+            claude.ensure(source, confirm=lambda _: True, progress=_progress)
         return "✓ Claude Code is ready."
 
 
@@ -647,8 +647,8 @@ def _refresh(cat, connected):
     def progress(provider, index, total):
         tui.status(f"Checking {provider}, {index} of {total}")
 
-    tui.status("Checking for updates")
-    state = discover.refresh(force=True, progress=progress)
+    with tui.waiting("Checking for updates"):
+        state = discover.refresh(force=True, progress=progress)
     failures = []
     for pid, code in state["errors"].items():
         if pid in ("release", "catalog"):
@@ -699,7 +699,8 @@ def _provider_action(ui, key, cat, pid, mode, error):
             return f"✓ Disconnected {name}"
         return ""
     if key == "t":
-        ok, text = discover.test_provider(pid, cat, mode, lambda label: tui.status(f"Checking {label}"))
+        with tui.waiting(f"Checking {name}"):
+            ok, text = discover.test_provider(pid, cat, mode)
         return ("✓ " if ok else "! ") + text
     if not mode and "via" not in p or key == "e" and p.get("via") != "account":
         return _connect(ui, p)
