@@ -1,3 +1,5 @@
+import errno
+import itertools
 import os
 import tempfile
 import unittest
@@ -95,13 +97,78 @@ class ProfilesTest(unittest.TestCase):
                 change(*args)
             self.assertEqual(sessions.load(rec["id"]), rec | choice)
 
+    def follow(self, count):
+        """'mine' is the default, and this many sessions follow it. Returns what reads all of that back."""
+        profiles.copy("claude", "mine")
+        profiles.set_default("mine")
+        ids = sorted(str(uuid.uuid4()) for _ in range(count))
+        for i in ids:
+            sessions.save(dict(sessions.new("/", profile="mine"), id=i))
+        return lambda: (catalog.config(), [sessions.load(i) for i in ids])
+
+    def test_a_full_disk_at_the_last_write_undoes_a_rename_or_removal(self):
+        state = self.follow(3)
+        before, write = state(), util.write_json
+
+        def full(path, doc, compact=False):
+            if path == catalog.config_path() and "mine" not in doc["profiles"]:
+                self.assertNotIn("mine", [rec["profile"] for rec in state()[1]])  # Nothing else was left to do.
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
+            write(path, doc, compact)
+
+        with patch.object(util, "write_json", full):
+            for change, args in ((profiles.rename, ("mine", "work")), (profiles.remove, ("mine",))):
+                with self.subTest(change=change), self.assertRaisesRegex(OSError, "No space left"):
+                    change(*args)
+                self.assertEqual(state(), before)
+
+    def test_a_rename_or_removal_that_fails_anywhere_changes_nothing(self):
+        self.enterContext(patch.object(os, "fsync"))  # Every step fails once: that is a lot of writing.
+        state = self.follow(2)
+        before = state()
+
+        def failing(act, nth, how):
+            calls = itertools.count(1)
+
+            def run(*args):
+                n = next(calls)
+                if n < nth or n > nth and how != "from then on":
+                    return act(*args)
+                if how == "after it took effect":
+                    act(*args)
+                raise OSError(errno.EIO, os.strerror(errno.EIO), str(args[0]))
+
+            return run
+
+        faults = [(sessions, "load", "once"), (Path, "iterdir", "once")]
+        faults += [(util, "write_json", how) for how in ("once", "after it took effect", "from then on")]
+        for (change, *args), (module, name, how) in itertools.product(
+                ((profiles.rename, "mine", "work"), (profiles.remove, "mine")), faults):
+            for nth in itertools.count(1):
+                util.write_json(catalog.config_path(), before[0])
+                for rec in before[1]:
+                    sessions.save(rec)
+                with patch.object(module, name, failing(getattr(module, name), nth, how)):
+                    try:
+                        change(*args)
+                        break  # There was no such step any more.
+                    except OSError:
+                        pass
+                with self.subTest(change=change, fails=name, how=how, nth=nth):
+                    for rec in state()[1]:  # Not even a full disk takes a session's lineup.
+                        profiles.for_record(rec, catalog.load(), {"anthropic"})
+                    if how != "from then on":
+                        self.assertEqual(state(), before)
+            self.assertGreater(nth, 1)
+            self.assertNotIn("mine", profiles.names())
+
     def test_a_failed_rename_or_removal_leaves_every_session_with_its_lineup(self):
         profiles.copy("claude", "mine")
         profiles.set_default("mine")
         ids = sorted(str(uuid.uuid4()) for _ in range(3))
         for i in ids:
             sessions.save(dict(sessions.new("/", profile="mine"), id=i))
-        for text in ("{", "[1]", '{"version": 4}'):  # Nobody can resume these, so they must not stop anything.
+        for text in ("{", "[1]", '{"version": 4}', b"\xff"):  # Nobody can resume these, so they must not stop anything.
             util.write_private(util.state_dir() / f"records/{uuid.uuid4()}.json", text)
         (util.state_dir() / f"records/{uuid.uuid4()}.json").mkdir()
 

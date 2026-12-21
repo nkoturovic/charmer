@@ -104,15 +104,20 @@ def lock():
     return util.lock(util.config_dir() / "charmer.json.lock")
 
 
+def save(doc):
+    """The caller holds the lock."""
+    _check_settings(doc["settings"])
+    load(doc)  # Never save a file that would not load: the user could only repair it by hand.
+    util.write_json(config_path(), doc)
+
+
 @contextmanager
 def edit_config():
     with lock():
         doc = config()
         doc.setdefault("server_id", str(uuid.uuid4()))
         yield doc
-        _check_settings(doc["settings"])
-        load(doc)  # Never save a file that would not load: the user could only repair it by hand.
-        util.write_json(config_path(), doc)
+        save(doc)
 
 
 def _endpoint(value, keyed, port):

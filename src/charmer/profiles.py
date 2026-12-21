@@ -68,29 +68,43 @@ def _with_sessions(name):
 
     def matching(session_id, state):
         rec = {}
-        with suppress(CharmerError, OSError):  # Nobody can resume a damaged record, so it must not stop the others.
+        # Nobody can resume a damaged record, so it must not stop the others. Any other error can hide a follower.
+        with suppress(CharmerError, UnicodeDecodeError, IsADirectoryError):
             rec = sessions.load(session_id)
         return rec if rec | state == rec else None
 
-    def change(old, new):
-        for session_id in followers:
+    def followers():
+        # Not with glob, which takes a folder it cannot read for an empty one.
+        paths = sorted(util.private_dir(util.state_dir() / "records").iterdir())
+        return [path.stem for path in paths if path.suffix == ".json" and matching(path.stem, follow)]
+
+    def change(ids, old, new):
+        for session_id in ids:
             if matching(session_id, old):
                 with sessions.lock(session_id):
-                    if rec := matching(session_id, old):  # It can have switched before this got the lock.
+                    if rec := matching(session_id, old):  # It can have changed before this got the lock.
                         sessions.save(rec | new)
 
-    with catalog.edit_config() as config:
-        before, follow, changes = catalog.config(), dict(profile=name, lineup=None), {}
+    def write(doc):
+        if catalog.config() != doc:
+            util.write_json(catalog.config_path(), doc)
+
+    with catalog.lock():
+        before, config = catalog.config(), catalog.config()
+        follow, changes, moved = dict(profile=name, lineup=None), {}, []
         yield config, changes
-        records = (util.state_dir() / "records").glob("*.json") if changes else ()
-        followers = [path.stem for path in sorted(records) if matching(path.stem, follow)]
+        both = dict(before, profiles=before["profiles"] | config["profiles"])
         try:
-            # Both names exist until every session has changed: not even a crash leaves one without a lineup.
-            util.write_json(catalog.config_path(), dict(config, profiles=before["profiles"] | config["profiles"]))
-            change(follow, changes)
+            # Both names exist until no session follows the old one: not even a crash leaves one without a lineup.
+            write(both)
+            while changes and (ids := followers()):
+                moved += ids
+                change(ids, follow, changes)
+            catalog.save(config)
         except BaseException:
-            change(changes, follow)
-            util.write_json(catalog.config_path(), before)
+            write(both)  # The last save can have taken effect before it failed.
+            change(moved, changes, follow)
+            write(before)
             raise
 
 
