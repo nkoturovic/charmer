@@ -143,12 +143,14 @@ def card(ui=None):
         names = list(cat.profiles)
         if name not in names:
             name = profiles.default_name(cat, connected) or names[0]
-        notes, lines = [], []
+        notes, reasons, lines = [], [], []
         action, blocked = "launch", ""
         try:
             lineup = profiles.evaluate(cat.profiles[name], cat, connected, name)
             lines = _lineup(lineup, cat, connected)
             notes.extend(_notes(lineup))
+            if count := len(lineup.unbound):
+                reasons.append(f"! {count} agent{'s have' if count != 1 else ' has'} no connected provider · c to connect one")
         except CharmerError as exc:
             if exc.message.endswith(" is not connected"):
                 action = "connect"
@@ -173,17 +175,21 @@ def card(ui=None):
             lines.insert(0, summary + " · i dismiss")
             keys["i"] = "dismiss import notice"
         if pending := gateway.status()["restart_pending"]:
-            notes.append(f"{pending} · h then g to restart")
+            reasons.insert(0, f"! {pending} · h then g to restart")
         if version := discover.release_available():
             notes.append(f"charmer {version} is available · u to update")
             keys["u"] = "update"
         if count := len(discover.news()):
             notes.append(f"{count} new model{'s' if count != 1 else ''} · c to see {'them' if count != 1 else 'it'}")
         if moved := discover.saved().get("moved"):
-            notes.extend(f"{model} is now {new} (was {old})" for model, (old, new) in moved.items())
-        state = STATES["blocked" if blocked else "attention" if notes else "ready"]
-        footer = "✗ " + blocked if blocked else ""  # The title already says Ready or Attention.
-        text = "\n".join([*lines, f"Folder  {Path.cwd()}", *notes])
+            # Shown only once, so where it cannot be missed.
+            lines[:0] = [f"{model} is now {new} (was {old})" for model, (old, new) in moved.items()]
+        # Attention: Enter would not give you what you set up. News and traits of the chosen models are only notes.
+        state = STATES["blocked" if blocked else "attention" if reasons else "ready"]
+        if blocked:
+            reasons.insert(0, "✗ " + blocked)
+        footer = reasons.pop(0) if reasons else ""
+        text = "\n".join([*lines, f"Folder  {Path.cwd()}", *reasons, *notes])
         key = ui.show(title, tui.TextView(text), keys, state, message, footer=footer)
         message = ""
         try:

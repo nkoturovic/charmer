@@ -12,7 +12,11 @@ charmer [--profile NAME] [-r [SESSION] | -c] [--fork] [--print-launch] [-- ARGS.
 charmer direct [MODEL[:EFFORT]] [--no-subagents] [--print-launch] [-- ARGS...]
 ```
 
-`charmer` opens the card. `charmer --profile balanced` launches immediately.
+`charmer` opens the card. **Ready** can still show news, such as new models.
+**Attention** means that starting now wouldn't give you what you set up;
+**Blocked** means that it can't start. The line above the keys says why.
+
+`charmer --profile balanced` launches immediately.
 `direct` opens a picker; `charmer direct astra:high` skips it. Add
 `--no-subagents` to disable Claude Code's own agents and workflows too.
 

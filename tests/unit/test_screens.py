@@ -64,17 +64,40 @@ class Screens(unittest.TestCase):
         for key in ("d direct", "h doctor", "o settings", "? help"):
             self.assertIn(key, large[-2])
 
-    def test_more_notes_scroll_and_only_a_blocked_card_has_a_state_line(self):
+    def test_moved_models_come_first_and_news_needs_no_attention(self):
         moved = {f"model-{i}": ["old", "new"] for i in range(8)}
         util.write_json(util.state_dir() / "refresh.json", {"moved": moved})
         with patch.object(creds, "connected", return_value={"openai": "account"}):
             self.play(curses.KEY_END, "q")
         first, last = self.win.frames
-        self.assertEqual(first[-4], "  ↓ more · ↑↓ scroll")
-        self.assertEqual(last[-4], "  model-7 is now new (was old)")
+        self.assertEqual((first[3], first[-4]), ("  model-0 is now new (was old)", "  ↓ more · ↑↓ scroll"))
+        self.assertEqual(last[-4], "  Claude Code will ask once to trust charmer's session folder.")
+        self.assertIn("  Same-family review (openai)", last)
         self.assertEqual((first[-3], last[-3]), ("", ""))
-        self.assertIn("! Attention", last[1])
+        self.assertIn("✓ Ready", last[1])
         self.assertNotIn("moved", discover.saved())
+
+    def test_attention_names_its_reason_above_the_keys(self):
+        self.play("q")
+        self.assertIn("! Attention", self.win.frames[-1][1])
+        missing = "! 8 agents have no connected provider · c to connect one"
+        self.assertEqual(self.win.frames[-1][-3], "  " + missing)
+        self.gateway.return_value["restart_pending"] = "the installed gateway changed"
+        restart = "! the installed gateway changed · h then g to restart"
+        self.play((40, 124), "q")
+        self.assertEqual(self.win.frames[-1][-3], "  " + restart)
+        self.assertIn("  " + missing, self.win.frames[-1][:-3])
+        profiles.save("mine", {"lead": "mistral-large", "agents": {"cm-reviewer": "sol", "cm-analyst": "mistral-nano"}})
+        profiles.set_default("mine")
+        self.gateway.return_value["restart_pending"] = None
+        self.play("q")
+        self.assertIn("! 1 agent has no connected provider", self.win.frames[-1][-3])
+        self.verify.side_effect = util.CharmerError("Missing client")
+        self.gateway.return_value["restart_pending"] = "the installed gateway changed"
+        self.play("q")
+        self.assertIn("✗ Blocked", self.win.frames[-1][1])
+        self.assertIn("is not installed yet", self.win.frames[-1][-3])
+        self.assertIn("  " + restart, self.win.frames[-1])
 
     def test_card_only_sends_disconnected_profiles_to_providers(self):
         with catalog.edit_config() as doc:
