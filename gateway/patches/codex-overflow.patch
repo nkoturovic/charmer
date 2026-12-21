@@ -33,7 +33,7 @@ new file mode 100644
 diff --git a/internal/runtime/executor/codex_executor_execute.go b/internal/runtime/executor/codex_executor_execute.go
 --- a/internal/runtime/executor/codex_executor_execute.go
 +++ b/internal/runtime/executor/codex_executor_execute.go
-@@ -335,7 +335,8 @@
+@@ -358,7 +358,8 @@ func (e *CodexExecutor) executeTurn(ctx context.Context, auth *cliproxyauth.Auth
  			return resp, errClearReplay
  		}
  		helps.LogWithRequestID(ctx).Debugf("request error, error status: %d, error message: %s", httpResp.StatusCode, helps.SummarizeErrorBody(httpResp.Header.Get("Content-Type"), b))
@@ -43,7 +43,7 @@ diff --git a/internal/runtime/executor/codex_executor_execute.go b/internal/runt
  		return resp, err
  	}
  	data, errRead := io.ReadAll(httpResp.Body)
-@@ -367,7 +368,7 @@
+@@ -390,7 +391,7 @@ func (e *CodexExecutor) executeTurn(ctx context.Context, auth *cliproxyauth.Auth
  				}
  				return resp, errClearReplay
  			}
@@ -55,7 +55,7 @@ diff --git a/internal/runtime/executor/codex_executor_execute.go b/internal/runt
 diff --git a/internal/runtime/executor/codex_executor_stream.go b/internal/runtime/executor/codex_executor_stream.go
 --- a/internal/runtime/executor/codex_executor_stream.go
 +++ b/internal/runtime/executor/codex_executor_stream.go
-@@ -199,7 +199,8 @@
+@@ -226,7 +226,8 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
  			return nil, errClearReplay
  		}
  		helps.LogWithRequestID(ctx).Debugf("request error, error status: %d, error message: %s", httpResp.StatusCode, helps.SummarizeErrorBody(httpResp.Header.Get("Content-Type"), data))
@@ -65,7 +65,7 @@ diff --git a/internal/runtime/executor/codex_executor_stream.go b/internal/runti
  		return nil, err
  	}
  
-@@ -308,7 +309,7 @@
+@@ -371,7 +372,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
  						}
  						helps.LogWithRequestID(ctx).Debugf("codex executor: bootstrap overload rejection after %d lines / %v, time budget exhausted; delivering in-stream", bufferedFrames, timeSinceStart)
  					}
@@ -74,7 +74,7 @@ diff --git a/internal/runtime/executor/codex_executor_stream.go b/internal/runti
  					break
  				}
  				if helps.HasMeaningfulCodexOutputDelta(data) {
-@@ -499,7 +500,7 @@
+@@ -564,7 +565,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
  					helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
  					reporter.PublishFailure(ctx, streamErr)
  					select {
@@ -86,7 +86,7 @@ diff --git a/internal/runtime/executor/codex_executor_stream.go b/internal/runti
 diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
 --- a/sdk/api/handlers/claude/code_handlers.go
 +++ b/sdk/api/handlers/claude/code_handlers.go
-@@ -567,6 +567,11 @@
+@@ -567,6 +567,11 @@ type claudeErrorResponse struct {
  	Error claudeErrorDetail `json:"error"`
  }
  
@@ -98,7 +98,7 @@ diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/
  func (h *ClaudeCodeAPIHandler) toClaudeError(msg *interfaces.ErrorMessage) claudeErrorResponse {
  	var retryAfter string
  	if msg != nil && msg.Error != nil {
-@@ -589,6 +594,9 @@
+@@ -589,6 +594,9 @@ func (h *ClaudeCodeAPIHandler) toClaudeErrorWithRetryAfter(msg *interfaces.Error
  }
  
  func (h *ClaudeCodeAPIHandler) toClaudeErrorWithResolvedStatus(msg *interfaces.ErrorMessage, rawStatus, status int, statusOverridden bool, retryAfter string) claudeErrorResponse {
@@ -108,7 +108,7 @@ diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/
  	errText := http.StatusText(rawStatus)
  	var errCause error
  	if msg != nil {
-@@ -654,6 +662,9 @@
+@@ -654,6 +662,9 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
  		errCause = msg.Error
  	}
  	status, statusOverridden := h.ResolveCooldownStatusCode(rawStatus, errCause)

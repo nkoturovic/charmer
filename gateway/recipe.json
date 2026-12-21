@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repository": "https://github.com/router-for-me/CLIProxyAPI",
-    "tag": "v8.1.31",
-    "version": "8.1.31",
-    "commit": "4bcc50d0f164888104a1b64a79bb95dd3a459965",
-    "archive_sha256": "107e0b68cb76521f3c00ba0e5c717b5710c1945fd90d39ee9eef0d4367413141"
+    "tag": "v8.1.35",
+    "version": "8.1.35",
+    "commit": "fb3ba1e15de80ffc2465c635ce82f8e4fe70fe0d",
+    "archive_sha256": "660696be35025f3b62f9f03ecc30dad7edf4c9b464ca593b269b539340eed0cb"
   },
   "go": {
     "version": "1.27.5",
@@ -48,17 +48,17 @@
     },
     {
       "file": "codex-version.patch",
-      "sha256": "d7c9a7927311d08507757d48003767e6301077c3787043b5408555808e75a6e6",
+      "sha256": "a5793643853949d1ffe2c49a9136c040d1818b87fda4dc9d187b03379c1093ba",
       "purpose": "Use the configured Codex identity over HTTP and WebSocket, preserving a client Version."
     },
     {
       "file": "codex-refresh.patch",
-      "sha256": "6638682d8e34dc9c5277af196570e107fda7afdc56e8a0c91f9cf5b1ac345dd8",
+      "sha256": "b846b682d216aa6e4e23b1fd906cc73bbc8a4c47c4c38cd0cc5aae3d3b6eb283",
       "purpose": "Keep ordinary Codex refreshes off disk with persistence disabled and allow transient HTTP errors to recover."
     },
     {
       "file": "codex-overflow.patch",
-      "sha256": "a35d1dbc524fe284a3ba8f43af5ee9102d9299a069d3ab843a2102f56ff1a532",
+      "sha256": "ca59a6eb9d89b25fe1ba682732d331cd2576bc50759ce93e0bf1cc536336c713",
       "purpose": "Report explicit Codex context overflow in the form Claude clients use to compact and retry."
     },
     {

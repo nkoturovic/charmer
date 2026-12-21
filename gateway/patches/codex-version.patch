@@ -1,7 +1,7 @@
 diff --git a/internal/runtime/executor/codex_executor_request.go b/internal/runtime/executor/codex_executor_request.go
 --- a/internal/runtime/executor/codex_executor_request.go
 +++ b/internal/runtime/executor/codex_executor_request.go
-@@ -584,7 +584,6 @@
+@@ -669,7 +669,6 @@ func applyCodexHeadersWithSIWC(r *http.Request, auth *cliproxyauth.Auth, useSIWC
  	}
  
  	misc.EnsureHeader(r.Header, ginHeaders, "X-Codex-Beta-Features", "")
@@ -9,7 +9,7 @@ diff --git a/internal/runtime/executor/codex_executor_request.go b/internal/runt
  	misc.EnsureHeader(r.Header, ginHeaders, "X-Codex-Turn-Metadata", "")
  	misc.EnsureHeader(r.Header, ginHeaders, "X-Codex-Turn-State", "")
  	misc.EnsureHeader(r.Header, ginHeaders, "X-Client-Request-Id", "")
-@@ -596,6 +595,7 @@
+@@ -681,6 +680,7 @@ func applyCodexHeadersWithSIWC(r *http.Request, auth *cliproxyauth.Auth, useSIWC
  	misc.EnsureHeader(r.Header, ginHeaders, "X-Openai-Internal-Codex-Responses-Lite", "")
  
  	cfgUserAgent, _ := codexHeaderDefaults(cfg, auth)
@@ -17,7 +17,7 @@ diff --git a/internal/runtime/executor/codex_executor_request.go b/internal/runt
  	ensureHeaderWithConfigPrecedence(r.Header, ginHeaders, "User-Agent", cfgUserAgent, codexUserAgent)
  
  	if stream {
-@@ -698,11 +698,24 @@
+@@ -783,6 +783,15 @@ func isCodexCloakingDisabled(cfg *config.Config, auth *cliproxyauth.Auth) bool {
  	return false
  }
  
@@ -33,20 +33,10 @@ diff --git a/internal/runtime/executor/codex_executor_request.go b/internal/runt
  func applyCodexCloakingHeaders(headers http.Header, cfg *config.Config, auth *cliproxyauth.Auth) {
  	if headers == nil || cfg == nil || isCodexCloakingDisabled(cfg, auth) {
  		return
- 	}
--	headers.Set("User-Agent", codexUserAgent)
-+	agent, _ := codexHeaderDefaults(cfg, auth)
-+	if codexDefaultVersion(agent) == "" {
-+		agent = codexUserAgent
-+	}
-+	headers.Set("User-Agent", agent)
- 	headers.Set("Originator", codexOriginator)
- }
- 
 diff --git a/internal/runtime/executor/codex_websockets_request.go b/internal/runtime/executor/codex_websockets_request.go
 --- a/internal/runtime/executor/codex_websockets_request.go
 +++ b/internal/runtime/executor/codex_websockets_request.go
-@@ -137,7 +137,7 @@
+@@ -137,7 +137,7 @@ func applyCodexWebsocketHeaders(ctx context.Context, headers http.Header, auth *
  	ensureMultiValueHeader(headers, ginHeaders, "x-codex-exclude")
  	ensureMultiValueHeader(headers, ginHeaders, "x-codex-exclude-stream-fields")
  	misc.EnsureHeader(headers, ginHeaders, "x-responsesapi-include-timing-metrics", "")
