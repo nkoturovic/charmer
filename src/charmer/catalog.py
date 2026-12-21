@@ -19,6 +19,7 @@ SETTINGS_DEFAULTS = {
     "auto_refresh": True, "env_keep": [],
 }
 _ID = r"[a-z][a-z0-9-]{0,40}"
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _METADATA = {
     "metadata", "metadata.google.internal", "metadata.goog", "100.100.100.200",
     "fd00:ec2::254", "fd20:ce::254", "fd00:c1::a9fe:a9fe", "fd00:a9fe:a9fe::1",
@@ -235,7 +236,7 @@ def _models(cat, custom):
         _require(provider, f"unknown provider for {key}: {doc['provider']}")
         doc["key"] = key
         doc.setdefault("family", provider.get("family", "unknown"))
-        doc.setdefault("efforts", [])
+        doc["efforts"] = sorted(doc.get("efforts", []), key=lambda e: (_EFFORTS.index(e) if e in _EFFORTS else 9, e))
         doc.setdefault("default_effort", None)
         doc.setdefault("lead", False)
         doc.setdefault("floating", False)

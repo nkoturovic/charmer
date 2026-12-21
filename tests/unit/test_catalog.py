@@ -277,3 +277,13 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(catalog.all_selectors(cat, ["or-opus"]), ["charmer-or-opus-high[1m]", "charmer-or-opus-xhigh[1m]"])
         with self.assertRaises(CharmerError):
             catalog.selector(cat, "muse", "max")
+
+    def test_efforts_sorted_in_canonical_order(self):
+        with catalog.edit_config() as doc:
+            doc["models"]["ordered"] = dict(MODEL, efforts=["high", "low", "max", "xhigh"], default_effort="high")
+            doc["models"]["mixed"] = dict(MODEL, wire="test2",
+                                          efforts=["zeta", "max", "medium", "alpha", "low", "xhigh", "high"],
+                                          default_effort="high")
+        cat = catalog.load()
+        self.assertEqual(cat.models["ordered"]["efforts"], ["low", "high", "xhigh", "max"])
+        self.assertEqual(cat.models["mixed"]["efforts"], ["low", "medium", "high", "xhigh", "max", "alpha", "zeta"])
