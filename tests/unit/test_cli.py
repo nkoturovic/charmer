@@ -11,13 +11,13 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import make_dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 import charmer
 from charmer import catalog, cli, creds, discover, importer, profiles, util
 
 Target = make_dataclass("Target", "action profile lineup session cwd no_subagents interactive".split())
-RECORD = dict(id="abc123", cwd=os.getcwd(), title="work", last_used="2020-01-01T00:00:00Z")
+RECORD = dict(id="abc123", cwd=os.getcwd(), title="work", profile="one", last_used="2020-01-01T00:00:00Z")
 
 
 class CommandLine(unittest.TestCase):
@@ -330,13 +330,13 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
                                                        "workflows": "off", "explore": "native", "compact_percent": 85})
         self.assertEqual(self.invoke("profile", "copy", "p", "q"), "Copied profile p to q\n")
         self.assertEqual(self.invoke("profile", "rename", "q", "r"), "Renamed profile q to r\n")
-        self.assertEqual(self.profiles.copy.call_args_list, [call("p", "q"), call("q", "r")])
-        self.profiles.remove.assert_called_once_with("q")
+        self.profiles.copy.assert_called_once_with("p", "q")
+        self.profiles.rename.assert_called_once_with("q", "r")
         self.invoke("profile", "default", "r")
         self.profiles.set_default.assert_called_once_with("r")
         self.invoke("profile", "rm", "r", tty=True, stdin="\n", status=1)
         self.assertIn("[y/N]", self.err)
-        self.profiles.remove.assert_called_once()
+        self.profiles.remove.assert_not_called()
         self.assertEqual(self.invoke("profile", "rm", "r", "--yes"), "Removed profile r\n")
         self.profiles.remove.assert_called_with("r")
 

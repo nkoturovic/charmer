@@ -102,7 +102,8 @@ charmer profile default [NAME]
 `default` prints or sets the preferred profile. `show` without a name uses
 the effective default. `set` on a built-in saves a personal copy under that
 name. Only personal profiles can be renamed or removed. Removing the copy
-reveals the built-in.
+reveals the built-in. A new name also applies to the default and to the
+sessions that use the profile; sessions of a removed one keep its lineup.
 
 Use `lead=` or a [role](providers.md#profiles) with `MODEL[:EFFORT]` or a
 comma-separated list. `reviewer=` clears that role. Other assignments:

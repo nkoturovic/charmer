@@ -277,15 +277,7 @@ def _profile(a):
         profiles.copy(a.src, a.dst)
         print("Copied profile", clean(a.src), "to", clean(a.dst))
     elif a.verb == "rename":
-        from charmer import catalog, creds
-        if profiles.get(a.src).get("seed"):
-            raise CharmerError("built-in profiles cannot be renamed", "use charmer profile copy SRC DST")
-        cat = catalog.load()
-        default = catalog.config()["settings"]["default_profile"] or profiles.default_name(cat, creds.connected(cat))
-        profiles.copy(a.src, a.dst)
-        profiles.remove(a.src)
-        if a.src == default:
-            profiles.set_default(a.dst)
+        profiles.rename(a.src, a.dst)
         print("Renamed profile", clean(a.src), "to", clean(a.dst))
     elif a.verb == "rm":
         if profiles.get(a.name).get("seed"):

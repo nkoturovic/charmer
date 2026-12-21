@@ -44,9 +44,14 @@ def get(name, cat=None):
     return profiles[name]
 
 
-def save(name, doc):
+def _check_new(name):
     if not name.strip() or clean(name) != name:
         raise CharmerError("invalid profile name", "choose a printable name")
+    if name in names():
+        raise CharmerError(f"profile {clean(name)} already exists", "choose a new name")
+
+
+def save(name, doc):
     cat = catalog.load()
     # Saving does not require signing in to any provider.
     evaluate(doc, cat, cat.providers)
@@ -54,20 +59,43 @@ def save(name, doc):
         config["profiles"][name] = {k: v for k, v in doc.items() if k != "seed"}
 
 
+def _move_sessions(name, **changes):
+    """Sessions that follow a profile must not be left without a lineup when its name goes away."""
+    from charmer import sessions
+
+    for rec in sessions.every():
+        if rec["profile"] == name:
+            with sessions.lock(rec["id"]):
+                sessions.save(sessions.load(rec["id"]) | changes)
+
+
 def remove(name):
     with catalog.edit_config() as config:
         if name not in config["profiles"]:
             raise CharmerError(f"no editable profile named {clean(name)}", "choose your own profile from charmer profile list")
-        del config["profiles"][name]
+        doc = config["profiles"].pop(name)
         # Removing your copy of a built-in profile brings the built-in back under the same name.
-        if config["settings"]["default_profile"] == name and name not in catalog._base_catalog().profiles:
+        gone = name not in catalog._base_catalog().profiles
+        if gone and config["settings"]["default_profile"] == name:
             config["settings"]["default_profile"] = None
+    if gone:
+        _move_sessions(name, profile=None, lineup=doc)
 
 
 def copy(src, dst):
-    if dst in names():
-        raise CharmerError(f"profile {clean(dst)} already exists", "choose a new name")
+    _check_new(dst)
     save(dst, get(src))
+
+
+def rename(src, dst):
+    if get(src).get("seed"):
+        raise CharmerError("built-in profiles cannot be renamed", "use charmer profile copy SRC DST")
+    _check_new(dst)
+    with catalog.edit_config() as config:
+        config["profiles"][dst] = config["profiles"].pop(src)
+        if config["settings"]["default_profile"] == src:
+            config["settings"]["default_profile"] = dst
+    _move_sessions(src, profile=dst)
 
 
 def set_default(name):

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from charmer import catalog, profiles
+from charmer import catalog, profiles, sessions
 from charmer.util import CharmerError
 
 
@@ -38,6 +38,32 @@ class ProfilesTest(unittest.TestCase):
         with self.assertRaises(CharmerError):
             profiles.save("bad", {"lead": "sol:never"})
         self.assertNotIn("bad", profiles.names())
+
+    def test_rename_takes_the_default_and_the_sessions_along(self):
+        profiles.copy("claude", "mine")
+        profiles.set_default("mine")
+        follower, other = (sessions.new("/", profile=name) for name in ("mine", "openai"))
+        for rec in (follower, other):
+            sessions.save(rec)
+        before = (catalog.config(), [sessions.load(r["id"]) for r in (follower, other)])
+        for src, dst, reason in (("claude", "new", "built-in"), ("mine", "openai", "already exists"), ("mine", " ", "invalid"),
+                                 ("gone", "new", "unknown profile")):
+            with self.subTest(src=src, dst=dst), self.assertRaisesRegex(CharmerError, reason):
+                profiles.rename(src, dst)
+        self.assertEqual((catalog.config(), [sessions.load(r["id"]) for r in (follower, other)]), before)
+        doc = profiles.get("mine")
+        profiles.rename("mine", "work")  # Nothing is connected: the saved default moves, not the one in effect.
+        self.assertEqual((profiles.get("work"), catalog.config()["settings"]["default_profile"]), (doc, "work"))
+        self.assertNotIn("mine", profiles.names())
+        self.assertEqual([sessions.load(r["id"])["profile"] for r in (follower, other)], ["work", "openai"])
+        profiles.remove("work")
+        rec = sessions.load(follower["id"])
+        self.assertEqual((rec["profile"], rec["lineup"]), (None, doc))
+        self.assertEqual(profiles.for_record(rec, self.cat, {"anthropic": "account"}).lead.key, "opus")
+        # A built-in comes back under its own name, so its sessions go on following it.
+        profiles.save("openai", {"lead": "sol"})
+        profiles.remove("openai")
+        self.assertEqual(sessions.load(other["id"]), other)
 
     def test_preferences_aliases_and_defaults(self):
         doc = {"lead": ["opus", "sol:ultracode", "astra"],

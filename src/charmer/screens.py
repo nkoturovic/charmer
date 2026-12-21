@@ -323,11 +323,7 @@ def _profiles(ui, active):
             elif key in ("n", "r"):
                 new = _input(ui, "New profile" if key == "n" else "Rename profile", f"New name for {name}")
                 if new is not None:
-                    profiles.copy(name, new)
-                    if key == "r":
-                        profiles.remove(name)
-                        if name == default:
-                            profiles.set_default(new)
+                    (profiles.copy if key == "n" else profiles.rename)(name, new)
                     index = profiles.names().index(new)
                     message = f"✓ Saved {new}"
             elif tui.confirm("Remove profile", f'Remove "{name}"? Running sessions keep their lineup.', "Remove"):
