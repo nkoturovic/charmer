@@ -1,6 +1,7 @@
 # Providers, models and profiles
 
-Press **c** on the card, select a provider and press **Enter** to connect it.
+Press **c** on the card, select a provider and press **Enter** to connect or
+view its address and key name (select a model to view its family).
 A saved sign-in or key doesn't guarantee model access. **t** or
 `charmer providers test ID` checks the model list, never a chat request:
 

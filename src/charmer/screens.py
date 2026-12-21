@@ -686,7 +686,9 @@ def _provider_action(ui, key, cat, pid, mode, error):
     if "via" in p:
         buttons.append("Use an API key instead" if p["via"] == "account" else "Use the account instead")
     status = "no key needed" if mode == "keyless" else mode or "Not connected"
-    body = "\n".join(filter(None, [pid, status, p.get("base_url"), p.get("notes"), error]))
+    url = (p["key"] if p.get("via") == "key" else p).get("base_url")
+    key_line = f"Key: {p['key_name']}" if p.get("via") != "account" and p.get("key_name") else None
+    body = "\n".join(filter(None, [pid, status, url, key_line, p.get("notes"), error]))
     choice = tui.Dialog(name, body, buttons, focus=0 if mode else 1).run(ui)
     if choice == "Add model":
         return _model_form(ui, cat, pid)
@@ -791,9 +793,9 @@ def _providers(ui):
                     message = "! This model has not been added yet." if key == "x" else _model_form(ui, cat, pid, model)
                 elif key == "Enter":
                     info = cat.models[model]
-                    body = [f"{pid} · {info['wire']}", f"Context: {info['context']:,}",
+                    body = [f"{pid} · {info['wire']}", f"Family: {info['family']}", f"Context: {info['context']:,}",
                             "Default effort: " + (info["default_effort"] or "none"), rows[index][2]]
-                    tui.Dialog(f"{info['name']} · {model}", "\n".join(body)).run(ui)
+                    tui.Dialog(f"{info['name']} · {model}", "\n".join(filter(None, body))).run(ui)
                 elif model not in catalog.config()["models"]:
                     message = "! Built-in models cannot be edited or removed."
                 elif key == "e":

@@ -305,6 +305,28 @@ class Screens(unittest.TestCase):
             self.assertEqual(result, "✓ Remote: connected, 0 models listed")
             listing.assert_called_with("remote", cat)
 
+    def test_provider_and_model_details_show_url_key_name_and_family(self):
+        with catalog.edit_config() as config:
+            config["providers"]["openai"] = {"via": "key"}
+            config["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
+        cat = catalog.load()
+        for pid, mode, present, absent in (
+            ("openai", "key", ("https://api.openai.com/v1", "Key: PLATFORM_OPENAI_API_KEY"), ()),
+            ("anthropic", "account", ("account",), ("Key:",)),
+            ("box", "keyless", ("http://box.lan/v1",), ("Key:",)),
+        ):
+            self.win.frames.clear()
+            self.win.feed("\n")
+            screens._provider_action(self.ui, "Enter", cat, pid, mode, None)
+            body = "\n".join(self.win.frames[-1])
+            for text in present:
+                self.assertIn(text, body)
+            for text in absent:
+                self.assertNotIn(text, body)
+        self.win.frames.clear()
+        self.play("c/mistral\nj\n\nqq")
+        self.assertTrue(any("Family: mistral" in "\n".join(f) for f in self.win.frames))
+
     def test_doctor_restart_interrupts_only_after_consent(self):
         sessions.save(sessions.new(Path.cwd(), profile="balanced"))
         self.gateway.return_value.update(pid=321, state="running", served=0)
