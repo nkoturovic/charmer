@@ -354,6 +354,24 @@ class DiscoverTest(unittest.TestCase):
             importer.run()
         self.assertEqual(catalog.config()["settings"]["window_ceiling"], 400000)
 
+    def test_account_models_come_from_the_list_that_was_shown(self):
+        self.enterContext(patch.object(creds, "accounts", return_value=["account"]))
+        util.write_json(util.home() / "share/charmer/gateway-models.json", {"claude": [None, {}, {"id": "claude-pinned"}]})
+        fresh = [None, {}, {"id": 5}, {"id": "claude-fresh", "context_length": 300000}]
+        self.responses[REGISTRY] = {"claude": fresh, "codex-pro": [{"id": "gpt-fresh"}]}
+        # A saved list can lack an account, when the public one had no usable entry for it.
+        for provider, wire, partial in (("anthropic", "claude-fresh", {"codex-pro": []}), ("openai", "gpt-fresh", {"claude": []})):
+            with self.subTest(provider=provider):
+                registry = dict(partial)
+                self.assertEqual([m.id for m in discover.listing(provider, self.cat, registry)], [wire])
+                with self.assertRaisesRegex(util.CharmerError, "not in the account model list"):
+                    discover.add(provider, wire)  # Nothing was saved, so only the list that was shown has it.
+                self.assertEqual(discover.add(provider, wire, registry=registry), wire)
+        self.assertEqual(catalog.config()["gateway_models"], {"claude": fresh[-1:], "codex": [{"id": "gpt-fresh"}]})
+        self.assertEqual(discover.add("anthropic", "claude-pinned"), "claude-pinned")
+        util.write_json(self.cache, {"registry": {"claude": [None, {}, {"id": "claude-saved"}]}})
+        self.assertEqual(discover.add("anthropic", "claude-saved", registry=registry), "claude-saved")
+
     def test_signed_catalog(self):
         sign, bad = self.signer()
         with catalog.edit_config():

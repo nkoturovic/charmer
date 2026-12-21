@@ -61,14 +61,14 @@ def listing(provider_id, cat, registry=None):
     if section := _SECTIONS.get(provider["kind"]):
         if registry is None:
             registry = {}
-        if not registry:
+        if section not in registry and "error" not in registry:
             try:
                 data = json.loads(_get(_REGISTRY))
                 for name in _SECTIONS.values():
                     registry[name] = data[name] if name in data else None
             except _ERRORS as exc:
                 registry["error"] = exc  # Both accounts share this request and its status.
-        if "error" in registry:
+        if section not in registry:
             raise registry["error"]
         rows = registry[section]
     else:
@@ -278,19 +278,21 @@ def derive(provider_id, found, cat):
     return key, model
 
 
-def add(provider_id, wire, found=None, **overrides):
+def add(provider_id, wire, found=None, registry=None, **overrides):
     found = found or next((m for m in news() if (m.provider, m.id) == (provider_id, wire)), Found(provider_id, wire))
     with catalog.edit_config() as config:
         cat = catalog.load()
         if provider_id not in cat.providers:
             raise CharmerError("unknown provider", "choose a provider from charmer providers list")
         if section := _SECTIONS.get(cat.providers[provider_id]["kind"]):
-            pinned = util.read_json(gateway.binary().parents[2] / "share/charmer/gateway-models.json", {})
-            entry = next((m for m in pinned.get(section, []) if m["id"] == wire), None)
+            def entry_in(lists):
+                return next((m for m in lists.get(section) or [] if isinstance(m, dict) and m.get("id") == wire), None)
+
+            entry = entry_in(util.read_json(gateway.binary().parents[2] / "share/charmer/gateway-models.json", {}))
             if not entry:
-                entry = next((m for m in saved().get("registry", {}).get(section, []) if m["id"] == wire), None)
+                entry = entry_in(registry or {}) or entry_in(saved().get("registry", {}))
                 if not entry:
-                    raise CharmerError("model not in the account model list", "run charmer models refresh")
+                    raise CharmerError("model not in the account model list", "check the ID or run charmer models refresh")
                 config["gateway_models"].setdefault(section.split("-")[0], []).append(entry)
             found = _parse(provider_id, entry)
         fields = {k: overrides.pop(k) for k in ("context", "efforts") if k in overrides}

@@ -131,8 +131,8 @@ Press **a** on the provider to pick from everything it lists now, new models
 first. **/** filters by name or ID and **n** takes an ID that isn't listed. So a
 model that is no longer new, or was there from the start, is never out of reach.
 `charmer models new` prints the new ones, and `charmer models add PROVIDER ID`
-adds a model by its exact ID. For Anthropic and OpenAI, refresh first: the
-gateway needs a matching entry.
+adds a model by its exact ID. On the command line, refresh first for Anthropic
+and OpenAI: the gateway needs a matching entry.
 
 Check suggested limits and efforts against the provider's documentation. charmer
 says which values are a guess: they come from a similar model, or the input

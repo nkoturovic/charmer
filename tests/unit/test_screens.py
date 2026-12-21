@@ -1,5 +1,6 @@
 import curses
 import io
+import json
 import sys
 import tempfile
 import time
@@ -378,6 +379,33 @@ class Screens(unittest.TestCase):
         models = catalog.load().models
         self.assertEqual((models["tiny"]["context"], models["tiny"]["lead"]), (64000, False))
         self.assertEqual(models["preview-9"]["wire"], "preview-9")
+
+    def test_an_account_offers_the_current_list_and_the_last_one_offline(self):
+        util.write_json(util.home() / "share/charmer/gateway-models.json", {})
+        saved = {"claude": [{"id": "claude-older"}], "codex-pro": []}
+        util.write_json(util.state_dir() / "refresh.json", {"registry": saved})
+        fetched = json.dumps({"claude": [{"id": "claude-fresh"}, {"id": "claude-other"}]}).encode()
+        self.enterContext(patch.object(gateway, "binary", return_value=util.home() / "libexec/charmer/proxy"))
+        with patch.object(creds, "connected", return_value={"anthropic": "account"}):
+            with patch.object(discover, "_get", return_value=fetched):
+                self.play("c/anthropic\na", "\n\n", "qq")
+                self.play("c/anthropic\na", "j\n", curses.KEY_LEFT, "\n\x13", "qq")  # Edit first, then save.
+            for name in ("claude-fresh", "claude-other"):
+                self.assertTrue(any(f"✓ Added {name}" in f[-3] for f in self.win.frames), name)
+            self.win.frames.clear()
+            with patch.object(discover, "_get", side_effect=util.CharmerError("offline")) as get:
+                self.play("c/anthropic\na", "\n\n", "qq")
+            get.assert_called_once()
+        shown = next(f for f in self.win.frames if "Add model" in f[1])
+        self.assertIn("  ! The list could not be reached. This one is from the last check.", shown)
+        self.assertNotIn("claude-fresh", "\n".join(shown))
+        self.assertTrue(any("✓ Added claude-older" in f[-3] for f in self.win.frames))
+
+    def test_add_model_drops_its_message_after_the_next_key(self):
+        with patch.object(discover, "listing", return_value=[discover.Found("mistral", "mistral-5-nano", "Nano")]):
+            self.play("c/mistral ai\na\nn\x1b", "qqq")
+        added = [("already added" in f[-3]) for f in self.win.frames if "Add model" in f[1]]
+        self.assertEqual(added, [False, True, True, False])  # shown until a key asks for something else
 
     def test_new_models_are_announced_once_and_stay_reachable_offline(self):
         now = "2026-12-21T10:00:00Z"

@@ -731,28 +731,37 @@ def _add_model(ui, cat, pid):
     added = {m["wire"] for m in cat.models.values() if m["provider"] == pid}
     models = [m for m in discover.news() if m.provider == pid]
     new = {m.id for m in models}
+    listed, registry = [], {}  # An account's list also has what the gateway needs to know about a model.
     with tui.waiting(f"Getting the model list from {name}"):
         try:
-            models += [m for m in discover.listing(pid, cat, discover.saved().get("registry")) if m.id not in new]
+            listed = discover.listing(pid, cat, registry)
         except discover._ERRORS as exc:
             message = f"! The list {discover.listing_error(getattr(exc, 'status', None))}."
+            if registry:  # Every check keeps an account's list, for when there is no network.
+                registry |= discover.saved().get("registry", {})
+                with suppress(*discover._ERRORS):
+                    listed = discover.listing(pid, cat, registry)
+                    message += " This one is from the last check."
+    models += [m for m in listed if m.id not in new]
     rows = [(m.name, "added" if m.id in added else f"new {m.found[:10]}" if m.found else "", m.id) for m in models]
     items = tui.List(rows, empty="No model list. Press n to type a model ID.")
     keys = {"Enter": "add", "n": "type an ID"}
     while (key := ui.show(f"{name} · Add model", items, keys, message=message)) != "Esc":
+        message = ""
         if key == "Enter":
             found = models[items.selected]
         elif wire := (_input(ui, "Add model", f"Model ID at {name}", items.filter.value) or "").strip():
             found = next((m for m in models if m.id == wire), discover.Found(pid, wire))
         else:
             continue
-        message = "! This model is already added." if found.id in added else ""
-        if not message and (result := _model_form(ui, cat, pid, found)):
+        if found.id in added:
+            message = "! This model is already added."
+        elif result := _model_form(ui, cat, pid, found, registry=registry):
             return result
     return ""
 
 
-def _model_form(ui, cat, pid, found=None, existing=None):
+def _model_form(ui, cat, pid, found=None, existing=None, registry=None):
     if existing:
         key, model = existing, cat.models[existing]
     else:
@@ -767,7 +776,7 @@ def _model_form(ui, cat, pid, found=None, existing=None):
             details += f"\n\nA guess, as the provider does not say: {', '.join(guessed)}."
         action = tui.Dialog("Add model", details, ("Cancel", "Edit", "Add"), focus=2).run(ui)
         if action == "Add":
-            return "✓ Added " + discover.add(pid, found.id, found)
+            return "✓ Added " + discover.add(pid, found.id, found, registry)
         if action != "Edit":
             return ""
     form = tui.Form(fields, choices={"Can lead": ["yes", "no"]})
@@ -778,7 +787,7 @@ def _model_form(ui, cat, pid, found=None, existing=None):
                            efforts=v["Efforts"].replace(",", " ").split(), default_effort=v["Default effort"] or None)
             catalog.check_model(dict(model, key=v.get("Short name", key), **changes))
             if not existing:
-                return "✓ Added " + discover.add(pid, found.id, found, key=v["Short name"], **changes)
+                return "✓ Added " + discover.add(pid, found.id, found, registry, key=v["Short name"], **changes)
             with catalog.edit_config() as config:
                 config["models"][key].update(changes)
         except ValueError:
