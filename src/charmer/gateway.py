@@ -469,7 +469,8 @@ def status():
     try:
         ids = served()
         result["served"] = sum(not name.startswith("charmer-render-") for name in ids)
-        if not ids or util.read_json(config_path())["api-keys"][COMPAT][-1]["models"][0]["alias"] not in ids:
+        groups = (util.read_json(config_path()) or {}).get("api-keys", {}).get(COMPAT, [])
+        if not ids or not groups or groups[-1]["models"][0]["alias"] not in ids:
             result["restart_pending"] = "the gateway configuration is not current"
     except CharmerError as exc:
         result["restart_pending"] = exc.message

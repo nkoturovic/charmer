@@ -509,6 +509,9 @@ class GatewayTest(unittest.TestCase):
         self.server.stale = True
         self.assertIn("configuration", gateway.status()["restart_pending"])
         self.server.stale = False
+        gateway.config_path().unlink()
+        with patch.object(gateway, "served", return_value={"m"}):
+            self.assertIn("configuration", gateway.status()["restart_pending"])
         self.argv[0] = str(self.installed("3.0.0"))
         self.assertIn("installed", gateway.status()["restart_pending"])
 
