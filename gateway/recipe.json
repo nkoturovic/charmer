@@ -68,7 +68,7 @@
     },
     {
       "file": "claude-5-6.patch",
-      "sha256": "cbe41711606ef259ec6a9b399243c9ff90aea53f7c4032d246ae017a489e6c1f",
+      "sha256": "48600e6e2c08014f892c29e289e601bdb6888e9b88b53cc14922d25e43a01bec",
       "purpose": "Give Claude 5.6 the 5.5 request rules: drop mismatched thinking, no forced tools."
     }
   ],
