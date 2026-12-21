@@ -7,10 +7,11 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from charmer import catalog, util
+from charmer import __version__, catalog, util
 from charmer.util import CharmerError
 
 DATA = Path(catalog.__file__).parent / "data"
+SERIES = __version__.rsplit(".", 1)[0]
 PROVIDER = {"name": "Workshop", "kind": "openai", "base_url": "https://llm.example/v1"}
 MODEL = {"name": "Test model", "provider": "mistral", "wire": "test", "context": 200000}
 
@@ -113,14 +114,14 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(util.read_json(self.path)["models"], {"mine": MODEL})
 
     def test_old_or_foreign_catalog_ignored(self):
-        for update in ({"serial": 1, "for": ["3.0"], "codex": {"version": "old"}},
+        for update in ({"serial": 1, "for": [SERIES], "codex": {"version": "old"}},
                        {"serial": 2, "for": ["2.6"], "codex": {"version": "old"}}):
             util.write_json(catalog.update_path(), update)
             self.assertEqual(catalog.load().codex["version"], "0.179.0")
 
     def test_merge_and_displacement(self):
         util.write_json(catalog.update_path(), {
-            "serial": 2, "for": ["3.0"], "codex": {"version": "1.0", "user_agent": "client/1.0"},
+            "serial": 2, "for": [SERIES], "codex": {"version": "1.0", "user_agent": "client/1.0"},
             "providers": {"work": PROVIDER}, "models": {"fresh": dict(MODEL, provider="work")},
             "profiles": {"balanced": {"lead": "fresh"}}, "gateway_models": {"codex": [{"id": "new"}]},
         })

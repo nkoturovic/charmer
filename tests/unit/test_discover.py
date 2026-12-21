@@ -6,10 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from charmer import catalog, creds, discover, gateway, net, update, util
+from charmer import __version__, catalog, creds, discover, gateway, net, update, util
 from charmer.discover import Found
 
 FIXTURES = Path(__file__).parent / "fixtures/listings"
+SERIES = __version__.rsplit(".", 1)[0]
 CATALOG = "https://raw.githubusercontent.com/nkoturovic/charmer/catalog/catalog.json"
 REGISTRY = "https://raw.githubusercontent.com/router-for-me/models/refs/heads/main/models.json"
 LOCAL = {"kind": "openai", "name": "Local", "base_url": "http://box.lan/v1", "family": "local"}
@@ -164,14 +165,14 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(discover.refresh(force=True)["moved"], {})
 
     def test_daily_background_and_manual_refresh(self):
-        self.release = "3.0.10"
+        self.release = f"{SERIES}.10"
         with patch.object(subprocess, "Popen") as launch:
             discover.refresh_in_background()
             discover.refresh_in_background()
             launch.assert_called_once_with([util.launcher(), "refresh", "--background"], start_new_session=True,
                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             state = discover.refresh()
-            self.assertEqual(discover.release_available(), "3.0.10")
+            self.assertEqual(discover.release_available(), f"{SERIES}.10")
             self.assertEqual(discover.refresh(), state)
             discover.refresh_in_background()
             launch.assert_called_once()
@@ -277,31 +278,31 @@ class DiscoverTest(unittest.TestCase):
             self.responses[CATALOG + ".sshsig"] = signed.stdout
             return discover.refresh(force=True)["catalog_serial"]
 
-        self.assertEqual(publish(1, ["3.0"]), 1)
+        self.assertEqual(publish(1, [SERIES]), 1)
         self.assertFalse(catalog.update_path().exists())
         self.assertIsNone(discover.check_stored())
         self.apply.assert_not_called()
         path = catalog.update_path()
         with patch.object(util, "write_private", wraps=util.write_private) as write:
-            self.assertEqual(publish(3, ["3.0"]), 3)
+            self.assertEqual(publish(3, [SERIES]), 3)
         self.assertEqual([c.args[0] for c in write.call_args_list[:2]], [path.with_suffix(".json.sshsig"), path])
         self.apply.assert_called_once_with()
         self.assertEqual(util.read_json(self.cache)["moved"], {"sol": ["gpt-6.2-sol", "gpt-next"]})
         self.assertEqual(catalog.load().codex["version"], "3")
-        for args in ((4, ["3.0"], bad), (4, ["3.0"], good, "charmer-release"), (2, ["3.0"]),
-                     (4, ["4.0"]), (4, "3.0")):
+        for args in ((4, [SERIES], bad), (4, [SERIES], good, "charmer-release"), (2, [SERIES]),
+                     (4, ["4.0"]), (4, SERIES)):
             self.assertEqual(publish(*args), 3)
             self.assertIsNone(discover.check_stored())
         with patch.object(subprocess, "run", side_effect=FileNotFoundError) as run:
             self.assertEqual(catalog.load().serial, 3)
             run.assert_not_called()
             self.assertIn("signature", discover.check_stored())
-        self.assertEqual(publish(3, ["3.0"]), 3)
+        self.assertEqual(publish(3, [SERIES]), 3)
         self.apply.assert_called_once_with()
-        util.write_json(path, {"serial": 3, "for": ["3.0"]})
+        util.write_json(path, {"serial": 3, "for": [SERIES]})
         self.assertIn("signature", discover.check_stored())
         self.apply.reset_mock()
-        self.assertEqual(publish(3, ["3.0"]), 3)
+        self.assertEqual(publish(3, [SERIES]), 3)
         self.assertIsNone(discover.check_stored())
         self.assertEqual(path.read_bytes(), self.responses[CATALOG])
         self.apply.assert_called_once_with()
