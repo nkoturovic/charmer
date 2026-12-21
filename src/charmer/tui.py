@@ -445,6 +445,7 @@ class Form:
     def __init__(self, fields, *, masked=(), choices=None):
         self.fields = {name: TextInput(value, name in masked) for name, value in fields.items()}
         self.choices = choices or {}
+        self.saved = self.values
         self.errors = {}
         self.index = 0
 

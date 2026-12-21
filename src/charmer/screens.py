@@ -538,6 +538,14 @@ def sessions(ui=None):
             message = _error(exc)
 
 
+def _submitted(ui, title, form):
+    """Whether the user saves the form. Leaving it with changes asks first."""
+    while ui.show(title, form, {}) != "Ctrl-S":
+        if form.values == form.saved or tui.confirm("Discard changes", "Leave without saving?", "Discard"):
+            return False
+    return True
+
+
 def _invalid(form, label, text):
     form.index = list(form.fields).index(label)
     form.errors = {label: text}
@@ -578,7 +586,7 @@ def _provider_form(ui, cat, existing=None):
                    "Use key": "yes" if source.get("key_name") else "no",
                    "Key name": source.get("key_name", _key_name(provider)), "Key": ""})
     form = _ProviderForm(fields, masked={"Key"}, choices={"Kind": ["openai", "anthropic"], "Use key": ["yes", "no"]})
-    while ui.show("Edit provider" if existing else "New provider", form, {}) == "Ctrl-S":
+    while _submitted(ui, "Edit provider" if existing else "New provider", form):
         v = form.values
         provider = v.get("ID", existing)
         doc = dict(source, name=v["Name"], kind=v["Kind"], base_url=v["URL"], family=v["Family"])
@@ -588,22 +596,23 @@ def _provider_form(ui, cat, existing=None):
             doc.pop("key_name", None)
         if source.get("base_url") != doc["base_url"] or source.get("key_name") != doc.get("key_name"):
             doc.pop("listing", None)
-        try:
-            if not existing and provider in cat.providers:
-                raise CharmerError("provider id is already in use")
-            catalog.check_provider(dict(doc, id=provider))
-        except CharmerError as exc:
-            labels = {"provider id": "ID", "needs a name": "Name", "family": "Family", "key name": "Key name"}
-            label = next((label for hint, label in labels.items() if hint in exc.message), "URL")
-            _invalid(form, label, exc.message)
-            continue
         if v["Key"]:
             creds.require_human()
             if "key_name" not in doc or not re.fullmatch(creds._VALUE, v["Key"]):
                 _invalid(form, "Key", "Select Use key and enter a valid key.")
                 continue
-        with catalog.edit_config() as config:
-            config["providers"][provider] = doc
+        try:
+            if not existing and provider in cat.providers:
+                raise CharmerError("provider id is already in use")
+            catalog.check_provider(dict(doc, id=provider))
+            with catalog.edit_config() as config:
+                config["providers"][provider] = doc
+        except CharmerError as exc:
+            labels = {"provider id": "ID", "needs a name": "Name", "family": "Family", "key name": "Key name",
+                      "already belongs": "Key name", "conflicts": "Kind"}
+            label = next((label for hint, label in labels.items() if hint in exc.message), "URL")
+            _invalid(form, label, exc.message)
+            continue
         # set_key reloads the gateway, so the new endpoint must be in place first.
         if v["Key"]:
             creds.set_key(doc["key_name"], v["Key"])
@@ -736,25 +745,27 @@ def _model_form(ui, cat, pid, found=None, existing=None):
         if action != "Edit":
             return ""
     form = tui.Form(fields, choices={"Can lead": ["yes", "no"]})
-    while ui.show(f"Edit {key}", form, {}) == "Ctrl-S":
+    while _submitted(ui, f"Edit {key}", form):
         v = form.values
         try:
             changes = dict(name=v["Name"], context=int(v["Context"]), efforts=v["Efforts"].replace(",", " ").split(),
                            default_effort=v["Default effort"] or None, lead=v["Can lead"] == "yes")
             catalog.check_model(dict(model, key=v.get("Short name", key), **changes))
+            if not existing:
+                return "✓ Added " + discover.add(pid, found.id, key=v["Short name"], **changes)
+            with catalog.edit_config() as config:
+                config["models"][key].update(changes)
         except ValueError:
             _invalid(form, "Context", "Enter a number of tokens.")
             continue
         except CharmerError as exc:
-            labels = {"model key": "Short name", "context": "Context", "default effort": "Default effort",
-                      "effort": "Efforts"}
-            label = next((label for hint, label in labels.items() if hint in exc.message), "Name")
+            labels = {"model key": "Short name", "already in use": "Short name", "needs a name": "Name", "context": "Context",
+                      "default effort": "Default effort", "effort": "Efforts", "conflicts": "Efforts"}
+            label = next((label for hint, label in labels.items() if hint in exc.message), None)
+            if not label:  # Nothing to correct here, or the model is saved and only the gateway reload failed.
+                raise
             _invalid(form, label, exc.message)
             continue
-        if not existing:
-            return "✓ Added " + discover.add(pid, found.id, key=v["Short name"], **changes)
-        with catalog.edit_config() as config:
-            config["models"][key].update(changes)
         gateway.apply()
         return f"✓ Saved {key}"
     return ""
@@ -869,7 +880,7 @@ def _settings(ui):
     if fields["Default profile"] not in names:
         names.append(fields["Default profile"])
     form = tui.Form(fields, choices={"Default profile": names, "Check for models daily": ["on", "off"]})
-    while ui.show("Settings", form, {}) == "Ctrl-S":
+    while _submitted(ui, "Settings", form):
         changes = {}
         try:
             for key, label in labels.items():

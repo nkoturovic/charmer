@@ -241,8 +241,8 @@ class Screens(unittest.TestCase):
         self.apply.assert_called()
 
     def test_own_endpoint_key_name_tracks_id_until_edited(self):
-        self.play("cn", curses.KEY_END, "\nmy-lab\t\t\t\t\t\t_2", *([curses.KEY_BTAB] * 6), "x\x1bqq")
-        form = "\n".join(self.win.frames[-3])
+        self.play("cn", curses.KEY_END, "\nmy-lab\t\t\t\t\t\t_2", *([curses.KEY_BTAB] * 6), "x\x1byqq")
+        form = "\n".join(self.win.frames[-4])
         self.assertIn("my-labx", form)
         self.assertIn("MY_LAB_API_KEY_2", form)
 
@@ -255,6 +255,37 @@ class Screens(unittest.TestCase):
         self.assertTrue(form[3].startswith("  Short name"))
         self.assertTrue(form[9].startswith("  Efforts"))
         self.assertIn("! list the model's effort names", form[10])
+
+    def test_a_name_collision_keeps_the_form_and_what_was_typed(self):
+        with catalog.edit_config() as doc:
+            doc["providers"]["lab"] = dict(name="Lab", kind="openai", base_url="https://a.example/v1", key_name="LAB_KEY")
+        erase = [curses.KEY_DC] * 12
+        with patch.object(creds, "require_human"), patch.object(creds, "set_key") as set_key:
+            self.win.feed(curses.KEY_END, "\nbox\tBox\t\thttps://b.example/v1\t\t \t", curses.KEY_HOME, *erase, "LAB_KEY\tabc12\x13",
+                          curses.KEY_HOME, *erase, "BOX_KEY\x13")
+            self.assertIn("Saved box", screens._provider_form(self.ui, catalog.load()))
+        self.assertTrue(any("! key LAB_KEY already belongs to lab" in "\n".join(f) for f in self.win.frames))
+        self.assertEqual(catalog.load().providers["box"]["base_url"], "https://b.example/v1")
+        set_key.assert_called_once_with("BOX_KEY", "abc12")
+        found = discover.Found("mistral", "future", "Future", 300000, ["high"])
+        self.win.feed(curses.KEY_LEFT, "\n", curses.KEY_HOME, *erase, "sol\tMine\x13", curses.KEY_HOME, *erase, "mine\x13")
+        self.assertEqual(screens._model_form(self.ui, catalog.load(), "mistral", found), "✓ Added mine")
+        self.assertTrue(any("! model name already in use" in "\n".join(f) for f in self.win.frames))
+        self.assertEqual(catalog.load().models["mine"]["name"], "FutureMine")
+        # The model is saved by now, so trying again would only say that it exists.
+        self.apply.side_effect = util.CharmerError("the running gateway did not take the change")
+        self.win.feed(curses.KEY_LEFT, "\n", curses.KEY_HOME, *erase, "other\x13")
+        with self.assertRaisesRegex(util.CharmerError, "did not take"):
+            screens._model_form(self.ui, catalog.load(), "mistral", discover.Found("mistral", "other"))
+
+    def test_leaving_a_changed_form_asks_first(self):
+        self.win.feed("\x1b", "o\t1\x1bn\x7f\x1b", "o\t1\x1byq")
+        screens._settings(self.ui)  # unchanged: leaves at once
+        self.win.frames.clear()
+        screens.card(self.ui)
+        asked = [f for f in self.win.frames if "Leave without saving?" in "\n".join(f)]
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(catalog.config()["settings"]["port"], 18317)
 
     def test_refresh_test_and_add_detected_model(self):
         found = discover.Found("mistral", "future", "Future", 300000, ["high"])
@@ -382,7 +413,7 @@ class Screens(unittest.TestCase):
         self.assertNotIn("Served:", dialog)
 
     def test_settings_retry_and_restart_notice(self):
-        self.play("o", *(["\t"] * 5), "\x7f\x7f50\x13\x1b", "o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
+        self.play("o", *(["\t"] * 5), "\x7f\x7f50\x13\x1by", "o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
         self.assertTrue(any("! compact_percent must be a whole number from 60 to 95" in "\n".join(f) for f in self.win.frames))
         self.assertEqual(catalog.config()["settings"]["port"], 9876)
         self.assertIn("Restart the gateway", self.win.frames[-1][-3])
