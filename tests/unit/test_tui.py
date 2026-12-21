@@ -166,7 +166,11 @@ class Interface(unittest.TestCase):
         with patch.object(curses, "init_pair") as colors:
             tui.Frame(self.win, no_color=True)
             colors.assert_not_called()
-            self.assertEqual(tui.Frame(self.win).colors, {"✓": 1, "!": 2, "✗": 3})
+            ui = tui.Frame(self.win)
+        self.assertEqual(ui.colors, {"✓": 1, "!": 2, "✗": 3})
+        self.win.feed("q")
+        ui.show("Card", tui.TextView("Body"), {}, "! Attention", "✓ Saved", footer="! Restart needed")
+        self.assertEqual([self.win.styles[y][2:4] for y in (-3, -4)], [[1, 0], [2, 0]])  # Both lines, only their marks.
 
     def test_help_includes_keys_dropped_from_bar(self):
         keys = {letter: f"action {letter}" for letter in "abcdefghij"}

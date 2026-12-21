@@ -172,15 +172,11 @@ class Frame:
         if state:
             put(win, _PY, right, state, self.colors.get(self.state[:1], 0))
         put(win, _PY + 1, _PX, "─" * width, curses.A_DIM)
-        mark = self.message[:1]
-        put(win, rows - _PY - 2, _PX, self.message)
-        if mark in self.colors:
-            put(win, rows - _PY - 2, _PX, mark, self.colors[mark])
-        height = rows - 2 * _PY - 4
-        if self.footer:
-            height -= 1
-            put(win, rows - _PY - 3, _PX, self.footer)
-        self.body.draw(win, _PY + 2, _PX, width, height)
+        for y, line in ((rows - _PY - 2, self.message), (rows - _PY - 3, self.footer)):
+            put(win, y, _PX, line)
+            if line[:1] in self.colors:
+                put(win, y, _PX, line[:1], self.colors[line[:1]])
+        self.body.draw(win, _PY + 2, _PX, width, rows - 2 * _PY - 4 - bool(self.footer))
         x = _PX
         for key, label in self.keys.items():
             size = util.cells(_text(f"{key} {label} · "))
