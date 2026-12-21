@@ -167,6 +167,15 @@ class Screens(unittest.TestCase):
         self.assertIn("Imported example", "".join(self.win.frames[0]))
         self.assertEqual(catalog.config()["imported"], {"from": "2.6.1"})
 
+    def test_ctrl_c_cancels_an_update_only_until_the_new_version_is_in_place(self):
+        with patch.object(discover, "release_available", return_value="9.0.0"), patch.object(update, "installed") as installed:
+            with patch.object(update, "_install", side_effect=KeyboardInterrupt):
+                installed.return_value.version = "3.1.1"
+                self.assertIsNone(self.play("uq"))
+                self.assertEqual(self.win.frames[-1][-3], "  ✗ cancelled")
+                installed.return_value.version = "9.0.0"
+                self.assertIn("Updated to 9.0.0.", self.play("u"))  # Not back to the old card.
+
     def test_only_a_newer_version_has_a_key(self):
         for name, version in (("current", "3.2.0"), ("previous", "3.1.1")):
             util.write_json(util.install_root() / name / "MANIFEST.json", {"version": version, "target": "test"})

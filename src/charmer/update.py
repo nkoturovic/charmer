@@ -224,7 +224,7 @@ def _publish(bundle, version):
     claude.prune()
 
 
-def apply(release, confirm, *, progress=None):
+def _install(release, confirm, progress):
     with _staging() as work:
         current = installed()
         doc, name, asset, wanted = _verified(release, current, work)
@@ -243,6 +243,16 @@ def apply(release, confirm, *, progress=None):
         if changed:
             claude.ensure(wanted=wanted, confirm=lambda _: True, progress=progress)
         _publish(bundle, release.version)
+    return True
+
+
+def apply(release, confirm, *, progress=None):
+    try:
+        if not _install(release, confirm, progress):
+            return
+    except (KeyboardInterrupt, CharmerError):
+        if installed().version != release.version:
+            raise  # Otherwise the new version is in place, and only tidying up was cut short.
     return (f"Updated to {release.version}. The gateway still runs the old version "
             "until you restart it: charmer gateway restart. To go back: charmer update --rollback.")
 

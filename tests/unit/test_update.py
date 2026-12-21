@@ -350,6 +350,35 @@ class Releases(Home):
         self.assertEqual(error.exception.message, "no previous version is installed")
         self.assertEqual(error.exception.fix, "charmer update --check")
 
+    def test_what_goes_wrong_after_the_switch_does_not_hide_the_update(self):
+        remove, replace = shutil.rmtree, Path.replace
+
+        def interrupted_after(link):
+            def act(path, dest):
+                replace(path, dest)
+                if dest.name == link:
+                    raise KeyboardInterrupt
+            return mock.patch.object(Path, "replace", act)
+
+        denied = PermissionError(13, "Permission denied")
+        for name, trouble, done in (
+            ("before the switch", interrupted_after("previous"), False),
+            ("at the switch", interrupted_after("current"), True),
+            ("removing old clients", mock.patch.object(claude, "prune", side_effect=KeyboardInterrupt), True),
+            ("removing the download", mock.patch.object(shutil, "rmtree", side_effect=KeyboardInterrupt), True),
+            ("an old version stays", mock.patch.object(claude, "prune", side_effect=denied), True),
+        ):
+            with self.subTest(name):
+                remove(self.root)
+                self.installed()
+                self.bundle()
+                with trouble:
+                    if done:
+                        self.assertIn("Updated to 3.0.10.", self.apply())
+                    else:
+                        self.assertRaises(KeyboardInterrupt, self.apply)
+                self.assertEqual(update.installed().version, self.version if done else "3.0.0")
+
     def test_a_version_in_use_is_recognized_through_a_linked_home(self):
         live = self.installed("2.5.0", link=None)
         link = self.home.with_name(self.home.name + "-link")
