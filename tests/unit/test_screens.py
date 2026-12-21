@@ -532,10 +532,50 @@ class Screens(unittest.TestCase):
         self.play("o\t\thttp://localhost:8080\x13q")
         self.assertIn("✓ Settings saved.", self.win.frames[-1][-3])
         self.apply.assert_called_once_with()
-        self.play("o\t\t\t~/other.env\x13q")
+        self.play("o\t\t\t~/other.env\x13yq")
         self.assertEqual(self.apply.call_count, 2)
         self.play("o\t\t\t\t", *([curses.KEY_BACKSPACE] * 6), "400,000\x13q")
         self.assertEqual((catalog.config()["settings"]["window_ceiling"], self.apply.call_count), (400000, 2))
+
+    def test_settings_never_take_a_key_file_that_would_end_charmer(self):
+        folder = util.home() / "keys"
+        for name, data in (("broken/file", b""), ("text", b"not a key\n"), ("binary", b"A_KEY=\xff\n")):
+            util.write_private(folder / name, data)
+        saved = catalog.config()
+        for name, reason in (("broken", "Is a directory"), ("text/below", "Not a directory"), ("text", "invalid key file entry"),
+                             ("binary", "not valid UTF-8")):
+            with self.subTest(name=name):
+                self.win.frames.clear()
+                self.play(f"o\t\t\t{folder / name}\t\t\t\x7f3\x13", "\x1by", "q")
+                form = next(f for f in self.win.frames if any(reason in line for line in f))
+                self.assertIn("· Settings", form[1])  # Everything typed is still there to correct.
+                self.assertTrue(form[9].startswith("  Key file") and form[9].endswith(name), form[9])
+                self.assertRegex(form[10], "^    ! .*" + reason)
+                self.assertRegex("\n".join(form), r"Review rounds +3\n")
+                self.assertEqual(catalog.config(), saved)
+                self.assertIn("balanced · profile", self.win.frames[-1][1])
+        self.apply.assert_not_called()
+
+    def test_settings_ask_before_a_key_file_disconnects_a_provider(self):
+        missing, other, same = (util.home() / name for name in ("missing.env", "other.env", "same.env"))
+        util.write_private(other, "KIMI_CLAUDE_API_KEY=fixture\n")
+        util.write_private(same, "MISTRAL_API_KEY=fixture\n")
+        for path, reason in ((missing, "missing.env does not exist yet."), (other, "other.env lacks keys in use.")):
+            self.win.frames.clear()
+            self.play(f"o\t\t\t{path}\t\t\t\x7f9\x13\x7f2\x13", "n\x1by", "q")
+            text = ["".join(line.strip(" │") for line in f).replace(" ", "") for f in self.win.frames]  # Any path wraps.
+            question = f"{reason} This disconnects Mistral AI. Use it anyway?".replace(" ", "")
+            self.assertTrue(any(question in frame for frame in text), text)
+            self.assertTrue(any("!review_roundsmust" in frame for frame in text))
+            self.assertIn(path.name, self.win.frames[-3][9])  # Cancel goes back to the form, and what was wrong is corrected.
+            self.assertNotIn("! ", "\n".join(self.win.frames[-3]))
+            self.assertIsNone(catalog.config()["settings"]["key_file"])
+        self.play(f"o\t\t\t{same}\x13", "q")  # Nothing is lost, so there is nothing to ask.
+        self.assertEqual(catalog.config()["settings"]["key_file"], str(same))
+        self.play("o\t\t\t", *([curses.KEY_BACKSPACE] * len(str(same))), f"{missing}\x13y", "q")
+        self.assertEqual(creds.connected(catalog.load()), {})
+        self.play("o\t\t\t", *([curses.KEY_BACKSPACE] * len(str(missing))), "~/new.env\x13", "q")
+        self.assertEqual(catalog.config()["settings"]["key_file"], "~/new.env")
 
     def test_settings_hints_fit_the_smallest_window(self):
         self.play("oqqqq", "\x1b", "yq")

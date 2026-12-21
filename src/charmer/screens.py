@@ -901,6 +901,15 @@ def _doctor(ui):
             _gateway(ui)
 
 
+def _lost_keys(settings):
+    """What a new key file would disconnect. Read it before it is saved: with a bad one the card could not open again."""
+    cat, path = catalog.load(), creds.key_path(settings)
+    kept = creds.connected(cat, settings)
+    names = ", ".join(cat.providers[pid]["name"] for pid in creds.connected(cat) if pid not in kept)
+    cause = "lacks keys in use" if path.exists() else "does not exist yet"
+    return f"{path} {cause}. This disconnects {names}. Use it anyway?" if names else ""
+
+
 def _settings(ui):
     settings = catalog.config()["settings"]
     labels = {"default_profile": "Default profile", "port": "Gateway port", "proxy": "Proxy", "key_file": "Key file",
@@ -921,7 +930,7 @@ def _settings(ui):
                   "Review rounds": "Most rounds of review the lead asks for, 1–4",
                   "Keep variables": "API key variables sessions may see, like MY_API_KEY"}
     while _submitted(ui, "Settings", form):
-        changes = {}
+        changes, lost, form.errors = {}, "", {}
         try:
             for key, label in labels.items():
                 value = form.fields[label].value.strip()
@@ -938,9 +947,14 @@ def _settings(ui):
                     if key == "port":
                         for provider in catalog.load().providers.values():
                             catalog.check_provider(provider, port=value)
+                    elif key == "key_file":
+                        lost = _lost_keys(settings | {key: value})
                     changes[key] = value
-        except (ValueError, CharmerError) as exc:
-            _invalid(form, label, exc.message if isinstance(exc, CharmerError) else "Enter a whole number.")
+        except (ValueError, CharmerError, OSError) as exc:
+            text = exc.strerror if isinstance(exc, OSError) else getattr(exc, "message", "Enter a whole number.")
+            _invalid(form, label, text)
+            continue
+        if lost and not tui.confirm("Key file", lost, "Use it"):
             continue
         with catalog.edit_config() as config:
             config["settings"].update(changes)

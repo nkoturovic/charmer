@@ -25,10 +25,11 @@ def require_human():
         raise CharmerError("this action needs terminal input and output", fix)
 
 
-def key_path():
+def key_path(settings=None):
+    """The key file in use, or the one that candidate settings would use."""
     from charmer import catalog
 
-    path = catalog.config()["settings"]["key_file"]
+    path = (settings or catalog.config()["settings"])["key_file"]
     return Path(path).expanduser() if path else util.config_dir() / "secrets/provider-keys.env"
 
 
@@ -56,8 +57,8 @@ def _parse(lines):
     return entries
 
 
-def keys():
-    entries = _parse(_lines(key_path()))
+def keys(settings=None):
+    entries = _parse(_lines(key_path(settings)))
     return {name: value for name, (_, value) in entries.items()}
 
 
@@ -187,8 +188,8 @@ def sign_out(pool):
     return len(names)
 
 
-def connected(cat):
-    stored = keys()
+def connected(cat, settings=None):
+    stored = keys(settings)
     result = {}
     for provider_id, provider in cat.providers.items():
         if provider.get("disabled"):
