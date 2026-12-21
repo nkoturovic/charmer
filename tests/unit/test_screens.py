@@ -2,6 +2,7 @@ import curses
 import io
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -171,6 +172,17 @@ class Screens(unittest.TestCase):
         self.assertTrue(any(rec["id"] in "".join(f) for f in self.win.frames))
         self.play("sxyqq")
         self.assertFalse(sessions.every())
+
+    def test_sessions_show_local_time_and_the_end_of_the_folder(self):
+        rec = sessions.new("/home/you/some/very/deep/place/my-app", profile="direct")
+        sessions.save(dict(rec, title="Fix the flaky gateway test", last_used="2026-12-21T23:30:00Z"))
+        with patch.dict("os.environ", TZ="Asia/Tokyo"):
+            time.tzset()
+            self.addCleanup(time.tzset)
+            self.play("sqq")
+        row = self.win.frames[1][4]
+        for text in ("Fix the flaky gateway test", "my-app", "2026-12-22 08:30"):
+            self.assertIn(text, row)
 
     def test_session_preferences_details_and_role_names(self):
         rec = sessions.new(Path.cwd(), lineup={"lead": ["opus", "astra"]})
@@ -421,6 +433,10 @@ class Screens(unittest.TestCase):
         self.assertIn("Status: running", dialog)
         self.assertIn("Process ID: 321", dialog)
         self.assertNotIn("Served:", dialog)
+        with patch.object(gateway, "logs", return_value="\n".join(f"line {i}" for i in range(100))):
+            self.win.feed("\t\t\t\nq")
+            screens._gateway(self.ui)
+        self.assertIn("  line 99", self.win.frames[-1])
 
     def test_settings_retry_and_restart_notice(self):
         self.play("o", *(["\t"] * 5), "\x7f\x7f50\x13\x1by", "o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from contextlib import suppress
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
 
 from charmer import catalog, claude, creds, discover, doctor, gateway, launch, profiles, scope, tui, update, util
@@ -488,15 +489,16 @@ def sessions(ui=None):
             "e": "next lineup", "Space": "this folder only"}
     while True:
         data = [r for r in records.every() if not here or r["cwd"] == str(Path.cwd())]
+        # The details show the whole path; here its end says more than its beginning.
         rows = [("●" if records.running(r) else "○", r["title"] or r["id"][:8],
-                 r["profile"] or _preference(r["lineup"]["lead"]), r["cwd"], r["last_used"][:16].replace("T", " "))
-                for r in data]
+                 r["profile"] or _preference(r["lineup"]["lead"]), Path(r["cwd"]).name,
+                 datetime.fromisoformat(r["last_used"]).astimezone().strftime("%Y-%m-%d %H:%M")) for r in data]
         if ui is None:
             pick = tui.choose("Resume a session", ["  ".join(row) for row in rows],
                               "No sessions yet. Start one with charmer.")
             return _resume(ui, data[pick], "resume") if pick is not None else None
         empty = "No sessions yet. Esc goes back; Enter on the card starts one."
-        items = tui.List(rows, ("", "Session", "Profile or lead", "Folder", "Last used"), empty, index)
+        items = tui.List(rows, ("", "Session", "Lineup", "Folder", "Last used"), empty, index)
         key = ui.show("Sessions", items, keys, "This folder" if here else "All folders", message)
         message = ""
         if key == "Esc":
@@ -841,7 +843,9 @@ def _gateway(ui):
     body = "\n".join(f"{label}: {status[key]}" for key, label in labels.items() if status.get(key) is not None)
     choice = tui.Dialog("Gateway", body, ("Close", action, "Restart", "Show log")).run(ui)
     if choice == "Show log":
-        tui.Dialog("Gateway log", gateway.logs(100) or "No log yet.").run(ui)
+        log = tui.TextView(gateway.logs(100) or "No log yet.")
+        log.top = len(log.text)  # Drawing stops at the last page: the newest lines matter.
+        ui.show("Gateway log", log, {})
     elif choice in ("Stop", "Restart", "Start"):
         running = [r["title"] or r["id"] for r in records.every() if records.running(r)]
         if choice != "Start" and running:
