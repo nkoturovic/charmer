@@ -3,6 +3,52 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/). Earlier
 releases: [2.6.1 changelog](https://github.com/nkoturovic/charmer/blob/v2.6.1/CHANGELOG.md).
 
+## [3.2.0] — 2026-12-21
+
+### Added
+- **a** in Providers (**c**) adds a model from the provider's own list: new models first, **/** to search, **n** to type
+  an ID that isn't listed. The dialog says which limits are a guess. A server you add yourself shows its models at once.
+- Settings explain their fields and accept `400,000` as well as `400000`.
+- Long lists show where you are, for example `12 of 35`. While you type a filter, the arrow keys go to its matches, and
+  **Esc** clears the filter before it leaves the list.
+
+### Changed
+- `opus` is now Claude Opus 5.6 and `sonnet` is Claude Sonnet 5.6, also in your own profiles. `fable` stays Fable 5.2 and
+  still leads `max`. A running session keeps 5.5 until you resume it. To stay on 5.5, press **a** on Anthropic or run
+  `charmer models add anthropic claude-opus-5-5` (or `claude-sonnet-5-5`) and choose that model in a profile. Opus 5.6
+  needs Anthropic's 30-day data retention: an API organization without it gets an error.
+- Pinned Claude Code `2.1.354`, the first version that knows both models. The gateway handles them like 5.5, so a forked
+  session still works after its instructions changed.
+- **Attention** on the card now means that starting would not give you what you set up: the gateway needs a restart, or an
+  agent has no connected provider. The line above the keys says which. New versions, new models and same-family reviews
+  are only notes, and the card stays **Ready**.
+- New models take one line on their provider's row instead of a row each. The card counts those you haven't seen yet, and
+  a model stops being new after 30 days.
+- In Providers, **n** always adds a provider. On a model's row it used to add a model; that is **a** now.
+- **u** on the card only updates, and then closes charmer, which is still the old version. To go back, run
+  `charmer update --rollback`.
+- A new proxy or key file applies when you save it, without restarting the gateway. charmer asks first if a connected
+  provider has no key in the new file.
+- Sessions (**s**) show local time and the name of the folder. The gateway log opens at its newest lines.
+
+### Fixed
+- Renaming a profile keeps it as the default even when its provider isn't connected, and its sessions go with it. Sessions
+  of a removed profile keep their lineup.
+- Editing a profile no longer ends charmer when a saved effort or option isn't offered any more.
+- Settings refuses a key file it can't read. Saving one kept charmer from opening again.
+- The card says **Blocked**, not Ready, while another program uses the gateway's port. **Enter** then opens Settings.
+- A provider or model form shows a name conflict next to the field and keeps your entries. Leaving a changed form asks
+  first.
+- Ctrl-C while charmer waits for the network returns to the screen instead of ending charmer.
+- A signed catalog update that clashes with one of your models is refused. It would have stopped every command.
+- After an update, charmer finds its running gateway also when your home folder is a symbolic link.
+- `charmer doctor` finishes in a source checkout and next to agent files that aren't UTF-8.
+- `charmer uninstall --yes` no longer stops to ask about sessions of a charmer 2 gateway.
+
+### Going back
+charmer keeps one earlier version. If you update from 3.1.1, `charmer update --rollback` then returns to 3.1.1 and the
+5.5 models, and the version kept until now is removed.
+
 ## [3.1.1] — 2026-12-21
 
 ### Changed
