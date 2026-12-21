@@ -172,6 +172,13 @@ def card(ui=None):
                 notes.insert(0, blocked)
             action = "install"
             blocked = f"Claude Code {claude.pin().version} is not installed yet · Enter gets it"
+        status = gateway.status()
+        if status["state"] == "foreign port":
+            taken = f"Another program uses port {config['settings']['port']} · stop it, or o to change the port"
+            if blocked:
+                notes.insert(0, taken)
+            else:
+                action, blocked = "settings", taken
         if launch.trust_needed():
             notes.append("Claude Code will ask once to trust charmer's session folder.")
         title = f"{name} · profile {names.index(name) + 1} of {len(names)}"
@@ -181,7 +188,7 @@ def card(ui=None):
         if summary := config.get("imported", {}).get("summary"):
             lines.insert(0, summary + " · i dismiss")
             keys["i"] = "dismiss import notice"
-        if pending := gateway.status()["restart_pending"]:
+        if pending := status["restart_pending"]:
             reasons.insert(0, f"! {pending} · h then g to restart")
         if version := discover.release_available():
             notes.append(f"charmer {version} is available · u to update")
@@ -210,14 +217,14 @@ def card(ui=None):
                 message = _acquire() or ""
             elif key == "e" or key == "Enter" and action == "edit":
                 name = _editor(ui, name) or name
-            elif key in ("c", "Enter"):
+            elif key == "c" or key == "Enter" and action == "connect":
                 _providers(ui)
             elif key == "p":
                 name = _profiles(ui, name) or name
             elif key in ("s", "d"):
                 if target := sessions(ui) if key == "s" else direct(ui):
                     return target
-            elif key == "o":
+            elif key in ("o", "Enter"):
                 message = _settings(ui) or ""
                 if message:
                     name = None
@@ -974,7 +981,7 @@ def _settings(ui):
             continue
         with catalog.edit_config() as config:
             config["settings"].update(changes)
-        if "port" in changes:
+        if "port" in changes and gateway.find():
             return "! Saved. Restart the gateway to apply."
         if changes.keys() & {"proxy", "key_file"}:
             gateway.apply()  # The running gateway takes these without a restart.

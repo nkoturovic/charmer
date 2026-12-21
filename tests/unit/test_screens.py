@@ -21,7 +21,8 @@ class Screens(unittest.TestCase):
         self.enterContext(patch.object(util, "home", return_value=home))
         self.enterContext(patch.object(util, "processes", return_value=[]))
         self.verify = self.enterContext(patch.object(claude, "verify"))
-        self.gateway = self.enterContext(patch.object(gateway, "status", return_value={"pid": None, "restart_pending": None}))
+        self.gateway = self.enterContext(patch.object(gateway, "status", return_value={
+            "state": "stopped", "pid": None, "restart_pending": None}))
         self.apply = self.enterContext(patch.object(gateway, "apply"))
         self.enterContext(patch.object(gateway, "ensure", side_effect=AssertionError))
         self.enterContext(patch.object(gateway, "stop", side_effect=AssertionError))
@@ -99,6 +100,20 @@ class Screens(unittest.TestCase):
         self.assertIn("✗ Blocked", self.win.frames[-1][1])
         self.assertIn("is not installed yet", self.win.frames[-1][-3])
         self.assertIn("  " + restart, self.win.frames[-1])
+
+    def test_a_taken_gateway_port_blocks_the_card_and_enter_opens_settings(self):
+        self.gateway.return_value["state"] = "foreign port"
+        taken = "Another program uses port 18317 · stop it, or o to change the port"
+        self.play("\n\x1b", "q")
+        card, form, _ = self.win.frames
+        self.assertIn("✗ Blocked", card[1])
+        self.assertEqual(card[-3], "  ✗ " + taken)
+        self.assertIn("Enter settings", card[-2])
+        self.assertIn("· Settings", form[1])
+        with patch.object(creds, "connected", return_value={}):
+            self.play((40, 124), "q")  # What to do first stays on the line above the keys.
+        self.assertIn("No provider is connected", self.win.frames[-1][-3])
+        self.assertIn("  " + taken, self.win.frames[-1])
 
     def test_card_only_sends_disconnected_profiles_to_providers(self):
         with catalog.edit_config() as doc:
@@ -562,10 +577,13 @@ class Screens(unittest.TestCase):
         self.assertIn("  line 99", self.win.frames[-1])
 
     def test_settings_retry_and_restart_notice(self):
-        self.play("o", *(["\t"] * 5), "\x7f\x7f50\x13\x1by", "o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
+        with patch.object(gateway, "find", return_value=gateway.Gateway(321, "ours", "proxy")):
+            self.play("o", *(["\t"] * 5), "\x7f\x7f50\x13\x1by", "o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
         self.assertTrue(any("! compact_percent must be a whole number from 60 to 95" in "\n".join(f) for f in self.win.frames))
         self.assertEqual(catalog.config()["settings"]["port"], 9876)
         self.assertIn("Restart the gateway", self.win.frames[-1][-3])
+        self.play("o\t\x7f7\x13q")  # A gateway that is not running starts on the new port.
+        self.assertIn("✓ Settings saved.", self.win.frames[-1][-3])
         self.apply.assert_not_called()
         self.play("o\t\thttp://localhost:8080\x13q")
         self.assertIn("✓ Settings saved.", self.win.frames[-1][-3])
