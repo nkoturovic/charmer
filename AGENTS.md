@@ -24,7 +24,7 @@ seams in product code, no compressed lines to save space.
 | `doctor.py` | the checks, text and JSON |
 | `cli.py`, `tui.py`, `screens.py` | command line; terminal toolkit; the card and the management screens |
 | `src/charmer/data/` | `catalog.json`, `roles.json`, `prompts/`, `texts.json`, `catalog/native-contract.json` (the Claude Code pin), `release-trust/allowed_signers` |
-| `gateway/` | the gateway recipe (`recipe.json`), its six patches and the modules patch |
+| `gateway/` | the gateway recipe (`recipe.json`), its seven patches and the modules patch |
 | `docs/` | four guides and the README's card image (a capture of the real screen) |
 | `packaging/` | `install.sh`, launcher templates, `targets.json`, licence texts |
 | `tools/` | `test.py`, `build.py`, `build_gateway.py`, `release.py`, `live.py`, `pin_claude.py`, `leakscan.py` |

@@ -65,6 +65,11 @@
       "file": "tool-call-integrity.patch",
       "sha256": "a61796a0f0507b29a0f5c7f504e387c29c46b01559bfaa17d1c55928605c465f",
       "purpose": "Keep streamed parallel calls separate and rejoin unindexed fragments by call ID."
+    },
+    {
+      "file": "claude-5-6.patch",
+      "sha256": "cbe41711606ef259ec6a9b399243c9ff90aea53f7c4032d246ae017a489e6c1f",
+      "purpose": "Give Claude 5.6 the 5.5 request rules: drop mismatched thinking, no forced tools."
     }
   ],
   "flags": ["-trimpath", "-buildvcs=false", "-mod=vendor"],
