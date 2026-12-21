@@ -110,6 +110,17 @@ class SessionsTest(unittest.TestCase):
             sessions.forget(rec)
         self.assertEqual(sessions.every(), [recent, running])
 
+    def test_a_session_without_a_time_is_listed_last_and_not_taken_for_an_old_one(self):
+        recs = [dict(sessions.new("/project", profile="small"), last_used=stamp) for stamp in ("", None, "missing")]
+        del recs[2]["last_used"]
+        for rec in recs:
+            sessions.save(rec)
+        self.assertEqual(sessions.every()[0], self.rec)
+        self.assertEqual(len(sessions.every()), 4)
+        self.assertEqual(sessions.latest_for("/project")["cwd"], "/project")
+        self.assertEqual(sessions.ended(30), [self.rec])
+        self.assertEqual(len(sessions.ended()), 4)
+
     def hook(self, event, epoch=3, **payload):
         text = sessions.hook(event, self.sid, epoch, json.dumps(payload))
         self.assertIsInstance(text, str)

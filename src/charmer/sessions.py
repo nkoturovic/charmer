@@ -55,7 +55,7 @@ def save(rec):
 
 def every():
     records = (load(path.stem) for path in (util.state_dir() / "records").glob("*.json"))
-    return sorted(records, key=lambda rec: str(rec["last_used"]), reverse=True)
+    return sorted(records, key=lambda rec: str(rec.get("last_used") or ""), reverse=True)
 
 
 def find(text):
@@ -98,12 +98,18 @@ def running(rec):
     return util.session_pid(scope.dir_for(rec["id"])) is not None
 
 
+def _older(rec, cutoff):
+    try:
+        return datetime.fromisoformat(rec.get("last_used")) < cutoff
+    except (TypeError, ValueError):
+        return False  # Nobody knows its age, so it must not be forgotten as an old one.
+
+
 def ended(older_than=None):
     cutoff = None
     if older_than is not None:
         cutoff = datetime.fromisoformat(util.now()) - timedelta(days=older_than)
-    return [r for r in every() if (cutoff is None or datetime.fromisoformat(r["last_used"]) < cutoff)
-            and not running(r)]
+    return [r for r in every() if (cutoff is None or _older(r, cutoff)) and not running(r)]
 
 
 def forget(rec):
