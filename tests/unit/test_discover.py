@@ -205,6 +205,8 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual((key, model["context"], model["default_effort"]), ("deepseek-sol", 1000000, "high"))
         key, model = discover.derive("openrouter", Found("openrouter", "moonshotai/new"), self.cat)
         self.assertEqual((key, model["context"], model["family"]), ("moonshotai-new", 770000, "moonshot"))
+        _, model = discover.derive("mistral", Found("mistral", "unsorted", efforts=["max", "low", "medium", "max"]), self.cat)
+        self.assertEqual((model["efforts"], model["default_effort"]), (["low", "medium", "max"], "medium"))
         with catalog.edit_config() as doc:
             doc["providers"]["box"] = LOCAL
         key = discover.add("box", "7B:Chat")

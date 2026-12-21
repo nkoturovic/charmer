@@ -216,6 +216,10 @@ def _providers(cat, user):
     cat.providers = providers
 
 
+def sort_efforts(efforts):
+    return sorted(dict.fromkeys(efforts), key=lambda e: (_EFFORTS.index(e) if e in _EFFORTS else 9, e))
+
+
 def _models(cat, custom):
     shipped = {}
     for key, doc in cat.models.items():
@@ -238,7 +242,7 @@ def _models(cat, custom):
         _require(provider, f"unknown provider for {key}: {doc['provider']}")
         doc["key"] = key
         doc.setdefault("family", provider.get("family", "unknown"))
-        doc["efforts"] = sorted(doc.get("efforts", []), key=lambda e: (_EFFORTS.index(e) if e in _EFFORTS else 9, e))
+        doc["efforts"] = sort_efforts(doc.get("efforts", []))
         doc.setdefault("default_effort", None)
         doc.setdefault("lead", False)
         doc.setdefault("floating", False)

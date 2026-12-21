@@ -248,6 +248,7 @@ def derive(provider_id, found, cat):
     efforts = found.efforts
     if efforts is None:
         efforts = sibling.get("efforts") or next((m["efforts"] for m in siblings if m["efforts"]), [])
+    efforts = catalog.sort_efforts(efforts)
     default = "high" if "high" in efforts else efforts[len(efforts) // 2] if efforts else None
     model = dict(provider=provider_id, wire=found.id, name=found.name or found.id, context=context,
                  efforts=efforts, default_effort=default, lead=context >= 100000, floating=bool(found.target))
