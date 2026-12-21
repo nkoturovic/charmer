@@ -19,7 +19,7 @@ except ImportError:
 _ui = None
 _PX, _PY = 2, 1
 _UTF8 = codecs.lookup(locale.getencoding()).name == "utf-8"
-_ASCII = str.maketrans({"✓": "ok", "✗": "x", "›": ">", "●": "*", "○": "o", "─": "-", "·": "-",
+_ASCII = str.maketrans({"✓": "ok", "✗": "x", "›": ">", "●": "*", "○": "o", "─": "-", "·": "-", "–": "-",
                         "┌": "+", "┐": "+", "└": "+", "┘": "+", "│": "|", "×": "x", "…": "~",
                         "↑": "^", "↓": "v", "←": "<", "→": ">"})
 
@@ -438,7 +438,7 @@ class Dialog:
 
 
 class Form:
-    keys = {"Ctrl-S": "save", "Tab": "next", "Shift-Tab": "previous", "Space": "toggle"}
+    keys = {"Ctrl-S": "save", "Tab": "next", "Space": "toggle", "Shift-Tab": "previous"}
 
     hints = {}
 

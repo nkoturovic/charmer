@@ -423,6 +423,15 @@ class Screens(unittest.TestCase):
         self.apply.assert_called_once_with()
         self.play("o\t\t\t~/other.env\x13q")
         self.assertEqual(self.apply.call_count, 2)
+        self.play("o\t\t\t\t", *([curses.KEY_BACKSPACE] * 6), "400,000\x13q")
+        self.assertEqual((catalog.config()["settings"]["window_ceiling"], self.apply.call_count), (400000, 2))
+
+    def test_settings_hints_fit_the_smallest_window(self):
+        self.play("oqqqq", "\x1b", "yq")
+        form = "\n".join(next(f for f in self.win.frames if "· Settings" in f[1]))
+        self.assertIn("like MY_API_KEY", form)
+        self.assertNotIn("…", form)
+        self.assertIn("Space toggle", form)
 
     def test_card_help_fit_and_long_effort_separation(self):
         with catalog.edit_config() as doc:

@@ -880,6 +880,13 @@ def _settings(ui):
     if fields["Default profile"] not in names:
         names.append(fields["Default profile"])
     form = tui.Form(fields, choices={"Default profile": names, "Check for models daily": ["on", "off"]})
+    form.hints = {"Gateway port": "Takes effect when the gateway restarts.",
+                  "Proxy": "For provider requests, like http://localhost:8080",
+                  "Key file": "Your own file instead: one NAME=value per line",
+                  "Window ceiling": "Largest session window, 200,000–800,000 tokens",
+                  "Compact at (%)": "How full the window may get, 60–95",
+                  "Review rounds": "Most rounds of review the lead asks for, 1–4",
+                  "Keep variables": "API key variables sessions may see, like MY_API_KEY"}
     while _submitted(ui, "Settings", form):
         changes = {}
         try:
@@ -890,7 +897,7 @@ def _settings(ui):
                 elif key == "auto_refresh":
                     value = value == "on"
                 elif type(settings[key]) is int:
-                    value = int(value)
+                    value = int(value.replace(",", ""))
                 else:
                     value = value or None
                 if value != settings[key]:

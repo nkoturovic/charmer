@@ -213,8 +213,8 @@ class Interface(unittest.TestCase):
         tui.put(self.win, 23, 73, "a\x1b\x07‮界ébc")
         self.assertEqual(self.win.writes[-1], "a界é…")
         with patch.object(tui, "_UTF8", False):
-            tui.put(self.win, 0, 0, "✓ ! ✗ › ● ○ ─ ·")
-        self.assertEqual(self.win.writes[-1], "ok ! x > * o - -")
+            tui.put(self.win, 0, 0, "✓ ! ✗ › ● ○ ─ · 1–4")
+        self.assertEqual(self.win.writes[-1], "ok ! x > * o - - 1-4")
         with patch.object(self.win, "addstr", side_effect=curses.error):
             tui.put(self.win, 23, 0, "resize")
 
