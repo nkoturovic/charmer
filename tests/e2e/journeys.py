@@ -255,7 +255,21 @@ class Installed(Installation):
         self.chat.models.append("wire-new")
         self.command("models", "refresh")
         self.assertIn("chat wire-new", self.command("models", "new"))
-        self.command("models", "add", "chat", "wire-new")
+        with self.terminal() as t:
+            t.wait("1 new model · c to see it")
+            t.send("c")
+            t.wait("1 new: wire-new")
+            t.send("a")  # The cursor is already on the provider.
+            t.wait("Add model.*new 20..-..-.. wire-new.*added wire-b")
+            t.send("\r")
+            t.wait("Short name: wire-new")
+            t.send("\r")
+            t.wait("Added wire-new")
+            t.send("q")
+            t.wait("Lead")
+            self.assertNotIn("new model", t.text(t.cursor))
+            t.send("q")
+            t.finish()
         self.turn(self.chat, "wire-new", "direct", "wire-new")
 
     def journey_13_update(self):

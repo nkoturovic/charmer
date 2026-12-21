@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from datetime import date, timedelta
 
 from charmer import __version__, catalog, creds, gateway, net, update, util
 from charmer.util import CharmerError
@@ -24,6 +25,7 @@ class Found:
     context: int | None = None
     efforts: list | None = None
     target: str | None = None
+    found: str = ""
 
 
 def _get(url, headers=None):
@@ -141,6 +143,15 @@ def clear_moved(shown):
             util.write_json(path, doc)
 
 
+def mark_viewed(at):
+    """The Providers screen has shown what was found up to this refresh, so the card stops announcing it."""
+    path = util.state_dir() / "refresh.json"
+    with suppress(CharmerError), util.lock(path.with_suffix(".lock"), wait=0):
+        doc = saved()
+        if doc.get("viewed", "") < at:
+            util.write_json(path, dict(doc, viewed=at))
+
+
 def refresh_in_background():
     with suppress(OSError, CharmerError):
         refresh(schedule=True)
@@ -207,8 +218,10 @@ def refresh(force=False, *, schedule=False, progress=None):
                     pending[provider, row.id] = dict(vars(row), found=state["at"])
                 ids.add(row.id)
             seen[provider] = sorted(ids)
-        state["new"] = [row for pair, row in pending.items() if pair not in wires]
-        state["registry"] = {k: rows for k, rows in registry.items() if isinstance(rows, list)}
+        month = str(date.fromisoformat(today) - timedelta(days=30))  # Nothing is lost: the provider still lists it.
+        state["new"] = [row for pair, row in pending.items() if pair not in wires and row["found"] > month]
+        # Keep the last list when this request failed: adding an account model needs it.
+        state["registry"] = state.get("registry", {}) | {k: rows for k, rows in registry.items() if isinstance(rows, list)}
         current = {k: targets.get(k) if m["floating"] else m["wire"] for k, m in cat.models.items()}
         state["moved"] = {k: [old, current[k]] for k, old in state.get("current", {}).items()
                           if old and current.get(k) and old != current[k]}
@@ -225,8 +238,13 @@ def release_available():
 
 def news():
     known = {(m["provider"], m["wire"]) for m in catalog.load().models.values()}
-    return [Found(**{k: v for k, v in row.items() if k != "found"}) for row in saved().get("new", [])
-            if (row["provider"], row["id"]) not in known]
+    models = (Found(**row) for row in saved().get("new", []) if (row["provider"], row["id"]) not in known)
+    return sorted(models, key=lambda m: m.found, reverse=True)
+
+
+def unseen(connected):
+    viewed = saved().get("viewed", "")
+    return [m for m in news() if m.provider in connected and m.found > viewed]
 
 
 def derive(provider_id, found, cat):
@@ -258,8 +276,8 @@ def derive(provider_id, found, cat):
     return key, model
 
 
-def add(provider_id, wire, **overrides):
-    found = next((m for m in news() if (m.provider, m.id) == (provider_id, wire)), Found(provider_id, wire))
+def add(provider_id, wire, found=None, **overrides):
+    found = found or next((m for m in news() if (m.provider, m.id) == (provider_id, wire)), Found(provider_id, wire))
     with catalog.edit_config() as config:
         cat = catalog.load()
         if provider_id not in cat.providers:

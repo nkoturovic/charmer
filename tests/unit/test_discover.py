@@ -112,12 +112,32 @@ class DiscoverTest(unittest.TestCase):
         state = discover.refresh(force=True)
         self.assertEqual(util.read_json(self.cache), state)
         self.assertEqual(state["new"][0]["found"], state["at"])
-        self.assertEqual(discover.news(), [Found("mistral", "fresh", "Fresh", 90000, ["low", "medium", "max"])])
+        self.assertEqual(discover.news(), [Found("mistral", "fresh", "Fresh", 90000, ["low", "medium", "max"], found=state["at"])])
+        # charmer 3.1.1 reads these rows after a rollback and accepts no other field.
+        self.assertEqual(set(state["new"][0]), {"provider", "id", "name", "context", "efforts", "target", "found"})
         self.responses[url].append({"id": "mistral-5-0-flash"})
         self.assertEqual(discover.refresh(force=True)["new"], state["new"])
         self.responses[url] = []
         self.assertEqual(discover.refresh(force=True)["new"], state["new"])
         self.apply.assert_not_called()
+
+    def test_a_model_is_new_for_a_month_and_announced_until_viewed(self):
+        url = self.connect("mistral", "mistral")
+        discover.refresh()
+        self.responses[url] = [{"id": "fresh"}, {"id": "older"}]
+        state = discover.refresh(force=True)
+        self.assertEqual([m.id for m in discover.unseen({"mistral"})], ["fresh", "older"])
+        self.assertEqual(discover.unseen({"meta"}), [])
+        discover.mark_viewed("")
+        self.assertEqual(discover.saved(), state)
+        discover.mark_viewed(state["at"])
+        self.assertEqual((discover.unseen({"mistral"}), len(discover.news())), ([], 2))
+        with patch.object(util, "now", return_value="2999-12-31T00:00:00Z"):
+            self.responses[url].append({"id": "next"})
+            state = discover.refresh(force=True)
+        self.assertEqual([m.id for m in discover.unseen({"mistral"})], ["next"])
+        self.assertEqual([row["id"] for row in state["new"]], ["next"])  # a month on, the others are no news
+        self.assertIn("fresh", state["seen"]["mistral"])
 
     def test_new_is_removed_only_for_matching_provider_and_wire(self):
         urls = [self.connect("mistral", "mistral"), self.connect("meta", "openai")]
@@ -215,11 +235,14 @@ class DiscoverTest(unittest.TestCase):
         discover.add("box", "other", key="mine", name="Tiny", context=50000, efforts=["medium"], default_effort="medium")
         model = catalog.load().models["mine"]
         self.assertEqual((model["name"], model["lead"], model["default_effort"]), ("Tiny", False, "medium"))
+        key = discover.add("box", "Edge", Found("box", "Edge", "Edge 64k", 64000, ["low"]))
+        model = catalog.load().models[key]
+        self.assertEqual((model["name"], model["context"], model["efforts"], model["lead"]), ("Edge 64k", 64000, ["low"], False))
         for kwargs in ({"key": "sol"}, {"key": "sol-high"}, {"context": 0},
                        {"efforts": ["low"], "default_effort": "high"}):
             with self.assertRaises(util.CharmerError):
                 discover.add("box", "bad", **kwargs)
-        self.assertEqual(self.apply.call_count, 2)
+        self.assertEqual(self.apply.call_count, 3)
 
     def test_add_from_news(self):
         url = self.connect("deepseek", "deepseek")
@@ -263,6 +286,8 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual(catalog.config()["gateway_models"], {"codex": data["codex-pro"]})
         self.assertEqual(catalog.load().models["gpt-test"]["context"], 400000)
         self.assertEqual(self.apply.call_count, 2)
+        del self.responses[REGISTRY]
+        self.assertEqual(discover.refresh(force=True)["registry"]["claude"], data["claude"])
 
     def test_signed_catalog(self):
         good, bad, signers = (util.home() / name for name in ("good", "bad", "allowed_signers"))

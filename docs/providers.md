@@ -1,7 +1,8 @@
 # Providers, models and profiles
 
 Press **c** on the card, select a provider and press **Enter** to connect or
-view its address and key name (select a model to view its family).
+view its address and key name (select a model to view its family). **a** adds
+a model to the selected provider and **n** adds a provider.
 A saved sign-in or key doesn't guarantee model access. **t** or
 `charmer providers test ID` checks the model list, never a chat request:
 
@@ -68,9 +69,10 @@ with optional matching quotes. There's no shell expansion.
 
 ## Your own server
 
-Press **n** on a provider row. Pick a preset (including Ollama, LM Studio,
-llama.cpp and vLLM) or **Own endpoint**. Save with **Ctrl-S**, connect if
-needed, then choose **Add model**. A preset doesn't start a server or
+Press **n** in Providers. Pick a preset (including Ollama, LM Studio,
+llama.cpp and vLLM) or **Own endpoint** and save with **Ctrl-S**. charmer then
+lists the server's models to pick from. If it needs a key you didn't enter,
+connect it first, then press **a**. A preset doesn't start a server or
 install models. For a server already offering `example-chat`:
 
 ```sh
@@ -120,15 +122,20 @@ off and save with **Ctrl-S**. To check now, press **u** in Providers and
 models or run `charmer models refresh`. It reports each provider that failed
 and counts new models, even when only some lists were available.
 
-The first successful list establishes a baseline. Later additions stay in
-`charmer models new` until added. Select a new row and press **Enter** to
-add or edit it, or use `charmer models add PROVIDER ID` with the provider's
-exact ID. For Anthropic and OpenAI, refresh first: the gateway needs a
-matching entry.
+The first successful list establishes a baseline. A model that appears later
+is new until you add it, for 30 days at most. The card counts the new models
+you haven't seen, and the provider's row names them.
 
-Check suggested limits and efforts against the provider's documentation.
-Missing values can come from a similar model; otherwise the input limit
-defaults to 200,000 tokens. A lead needs at least 100,000. Press **e** or
+Press **a** on the provider to pick from everything it lists now, new models
+first. **/** filters by name or ID and **n** takes an ID that isn't listed. So a
+model that is no longer new, or was there from the start, is never out of reach.
+`charmer models new` prints the new ones, and `charmer models add PROVIDER ID`
+adds a model by its exact ID. For Anthropic and OpenAI, refresh first: the
+gateway needs a matching entry.
+
+Check suggested limits and efforts against the provider's documentation. charmer
+says which values are a guess: they come from a similar model, or the input
+limit defaults to 200,000 tokens. A lead needs at least 100,000. Press **e** or
 **x** to edit or remove models you added. Resume to refresh a session's picker.
 
 A refresh can install a [signed catalog](security.md#catalog-updates), not a

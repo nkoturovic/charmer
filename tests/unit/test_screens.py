@@ -274,14 +274,22 @@ class Screens(unittest.TestCase):
         self.assertNotIn("abc12", "".join(self.win.writes))
 
     def test_own_endpoint_inline_validation_and_model_add(self):
-        self.play("cn", curses.KEY_END, "\nlab\tLocal\t\t\x13http://localhost:19420/v1\x13",
-                  "/Local\n\n\t\nsmall\n\nqq")
-        self.assertEqual(catalog.load().models["small"]["provider"], "lab")
+        with patch.object(discover, "listing", return_value=[discover.Found("lab", "small"), discover.Found("lab", "big")]):
+            self.play("cn", curses.KEY_END, "\nlab\tLocal\t\t\x13http://localhost:19420/v1\x13", "/small\n\n\nqq")
+        self.assertEqual(catalog.load().models["small"]["provider"], "lab")  # straight on from the new server
         self.assertTrue(any("URL cannot" in "".join(f) for f in self.win.frames))
         form = "\n".join(next(f for f in self.win.frames if "LAB_API_KEY" in "".join(f)))
         for hint in ("API the server understands", "independent reviewer", "Name in the key file"):
             self.assertIn(hint, form)
         self.apply.assert_called()
+        self.win.frames.clear()
+        self.play("cn", curses.KEY_END, "\nbox\tBox\t\thttps://box.example/v1\t\t \x13", "qq")
+        self.assertIn("✓ Saved box. Press Enter to connect it.", self.win.frames[-2][-3])
+        self.assertIn("› Box ", "\n".join(self.win.frames[-2]))  # and the cursor is on it
+        with patch.object(discover, "listing", side_effect=KeyboardInterrupt):
+            self.play("cn", curses.KEY_END, "\nslow\tSlow\t\thttp://slow.lan/v1\x13", "qq")
+        self.assertEqual(self.win.frames[-2][-3], "  ✗ cancelled")
+        self.assertIn("› Slow ", "\n".join(self.win.frames[-2]))
 
     def test_own_endpoint_key_name_tracks_id_until_edited(self):
         self.play("cn", curses.KEY_END, "\nmy-lab\t\t\t\t\t\t_2", *([curses.KEY_BTAB] * 6), "x\x1byqq")
@@ -331,16 +339,62 @@ class Screens(unittest.TestCase):
         self.assertEqual(catalog.config()["settings"]["port"], 18317)
 
     def test_refresh_test_and_add_detected_model(self):
-        found = discover.Found("mistral", "future", "Future", 300000, ["high"])
+        found = discover.Found("mistral", "future", "Future", 300000, ["high"], found="2026-12-21T00:00:00Z")
         with patch.object(discover, "news", return_value=[found]):
             with patch.object(discover, "refresh", return_value={"errors": {}}) as refresh:
                 with patch.object(discover, "listing", return_value=[found]) as listing:
-                    self.play("cu/mistral\ntj\n\nqq")
+                    self.play("cu/mistral\nta\n\nqq")
         self.assertTrue(refresh.call_args.kwargs["force"])
-        self.assertIn("✓ Checked for new models.", self.win.writes)
+        self.assertIn("✓ Checked: no new models.", self.win.writes)
         self.assertEqual(listing.call_args.args[0], "mistral")
         self.assertEqual(catalog.load().models["future"]["context"], 300000)
         self.assertIn("✓ Mistral AI: connected, 1 model listed", self.win.writes)
+
+    def test_every_key_means_the_same_on_a_provider_and_on_its_models(self):
+        with catalog.edit_config() as doc:
+            doc["models"]["own"] = dict(name="Own Model", provider="mistral", wire="own", context=200000)
+        with patch.object(discover, "listing", return_value=[]):
+            for row in ("Mistral AI", "Mistral 5 Nano", "Own Model"):
+                for key, title in (("a", "· Mistral AI · Add model"), ("n", "· Add a provider")):
+                    with self.subTest(row=row, key=key):
+                        self.win.frames.clear()
+                        self.play(f"c/{row}\n{key}", "qqq")
+                        self.assertIn(title, self.win.frames[-3][1])
+            self.play("c/kimi\naqq")
+        self.assertIn("! Connect Kimi first. Press Enter on it.", self.win.frames[-2][-3])
+        self.assertIn("Enter open · a add model · n new provider · e edit · x remove · ? help", self.win.frames[-2][-2])
+        with patch.object(creds, "connected", return_value={}):
+            self.play("cqq")
+        self.assertIn("Enter connect · a add model", self.win.frames[-2][-2])
+
+    def test_model_list_adds_a_listed_a_typed_and_no_added_model(self):
+        listed = [discover.Found("mistral", "mistral-5-nano", "Nano"), discover.Found("mistral", "tiny", "Tiny", 64000, [])]
+        with patch.object(discover, "listing", return_value=listed):
+            self.play("c/mistral ai\na\n/tiny", curses.KEY_DOWN, "\n\n", "a/preview-9\nn\n\nqq")
+        text = "\n".join(sum(self.win.frames, []))
+        self.assertRegex(text, r"Nano\s+added\s+mistral-5-nano")
+        self.assertIn("! This model is already added.", text)
+        self.assertIn("A guess, as the provider does not say: context, efforts.", text)
+        models = catalog.load().models
+        self.assertEqual((models["tiny"]["context"], models["tiny"]["lead"]), (64000, False))
+        self.assertEqual(models["preview-9"]["wire"], "preview-9")
+
+    def test_new_models_are_announced_once_and_stay_reachable_offline(self):
+        now = "2026-12-21T10:00:00Z"
+        rows = [dict(provider=p, id=i, name=i, context=None, efforts=None, target=None, found=now)
+                for p, i in (("mistral", "one"), ("mistral", "two"), ("kimi", "hidden"))]
+        util.write_json(util.state_dir() / "refresh.json", {"at": now, "new": rows})
+        self.play((40, 124), "c", "qq")
+        card, providers, after = self.win.frames[-3:]
+        self.assertIn("  2 new models · c to see them", card)  # not the one of a provider that is not connected
+        self.assertRegex(next(line for line in providers if "›" in line), r"› Mistral AI\s+key\s+2 new: one, two$")
+        self.assertNotIn("new model", "\n".join(after))
+        error = util.CharmerError("offline")
+        with patch.object(discover, "listing", side_effect=error):
+            self.play("c/mistral ai\na", "qqq")
+        frame = self.win.frames[-3]
+        self.assertIn("  ! The list could not be reached.", frame)
+        self.assertRegex("\n".join(frame), r"› one\s+new 2026-12-21\s+one\n\s+two")
 
     def test_refresh_progress_and_failures(self):
         state = {}
@@ -357,7 +411,7 @@ class Screens(unittest.TestCase):
         row = self.win.frames[-2]
         self.assertIn("! kimi could not be read (HTTP 401) · charmer providers set-key kimi", row[-3])
         self.assertIn("could not be read (HTTP 401)", next(line for line in row if "Kimi" in line))
-        self.assertNotIn("✓ Checked for new models.", self.win.writes)
+        self.assertNotIn("✓ Checked", "".join(self.win.writes))
 
     def test_ctrl_c_stops_a_wait_and_not_charmer(self):
         with patch.object(discover, "refresh", side_effect=KeyboardInterrupt), patch.object(discover, "listing", side_effect=KeyboardInterrupt):

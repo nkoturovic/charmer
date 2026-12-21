@@ -179,7 +179,7 @@ def card(ui=None):
         if version := discover.release_available():
             notes.append(f"charmer {version} is available · u to update")
             keys["u"] = "update"
-        if count := len(discover.news()):
+        if count := len(discover.unseen(connected)):
             notes.append(f"{count} new model{'s' if count != 1 else ''} · c to see {'them' if count != 1 else 'it'}")
         if moved := discover.saved().get("moved"):
             # Shown only once, so where it cannot be missed.
@@ -550,6 +550,7 @@ def _key_name(provider):
 
 class _ProviderForm(tui.Form):
     hints = {"Kind": "API the server understands. Press Space to switch.",
+             "URL": "Base address, like http://localhost:8000/v1",
              "Family": "Model family, used to choose an independent reviewer.",
              "Key name": "Name in the key file, not the API key itself."}
 
@@ -611,7 +612,12 @@ def _provider_form(ui, cat, existing=None):
             creds.set_key(doc["key_name"], v["Key"])
         else:
             gateway.apply()
-        return f"✓ Saved {provider}. Open its details to add a model."
+        cat, saved = catalog.load(), f"✓ Saved {provider}."
+        if existing:
+            return saved
+        if provider not in creds.connected(cat):
+            return saved + " Press Enter to connect it."
+        return _add_model(ui, cat, provider) or saved + " Press a to add a model."
     return ""
 
 
@@ -650,15 +656,14 @@ def _refresh(cat, connected):
             auth = code in ("401", "403") and connected.get(pid) != "keyless"
             fix = profiles.disconnected(cat, pid).fix if auth else "u to retry"
             failures.append(f"! {pid} {discover.listing_error(code)} · {fix}")
-    return "\n".join(failures) or "✓ Checked for new models."
+    count = sum(m.found == state.get("at") for m in discover.news())
+    return "\n".join(failures) or f"✓ Checked: {count or 'no'} new model{'s' if count != 1 else ''}."
 
 
 def _provider_action(ui, key, cat, pid, mode, error):
     p = cat.providers[pid]
     name = p["name"]
     own = "kind" in catalog.config()["providers"].get(pid, {})
-    if key == "n":
-        return _provider_form(ui, cat)
     if p["disabled"]:
         if key != "Enter":
             return "! This provider is disabled. Press Enter to enable it."
@@ -666,6 +671,8 @@ def _provider_action(ui, key, cat, pid, mode, error):
             config["providers"].setdefault(pid, {})["disabled"] = False
         gateway.apply()
         return f"✓ Enabled {name}"
+    if key == "a":
+        return _add_model(ui, cat, pid) if mode else f"! Connect {name} first. Press Enter on it."
     if key == "e" and own:
         return _provider_form(ui, cat, pid)
     if key == "x":
@@ -706,7 +713,7 @@ def _provider_action(ui, key, cat, pid, mode, error):
     body = "\n".join(filter(None, [pid, status, url, key_line, p.get("notes"), error]))
     choice = tui.Dialog(name, body, buttons, focus=0 if mode else 1).run(ui)
     if choice == "Add model":
-        return _model_form(ui, cat, pid)
+        return _add_model(ui, cat, pid)
     if choice == "Connect":
         return _connect(ui, p)
     if choice and choice.startswith("Use"):
@@ -718,35 +725,60 @@ def _provider_action(ui, key, cat, pid, mode, error):
     return ""
 
 
+def _add_model(ui, cat, pid):
+    """Everything the provider lists, new models first. An ID it does not list can be typed."""
+    name, message = cat.providers[pid]["name"], ""
+    added = {m["wire"] for m in cat.models.values() if m["provider"] == pid}
+    models = [m for m in discover.news() if m.provider == pid]
+    new = {m.id for m in models}
+    with tui.waiting(f"Getting the model list from {name}"):
+        try:
+            models += [m for m in discover.listing(pid, cat, discover.saved().get("registry")) if m.id not in new]
+        except discover._ERRORS as exc:
+            message = f"! The list {discover.listing_error(getattr(exc, 'status', None))}."
+    rows = [(m.name, "added" if m.id in added else f"new {m.found[:10]}" if m.found else "", m.id) for m in models]
+    items = tui.List(rows, empty="No model list. Press n to type a model ID.")
+    keys = {"Enter": "add", "n": "type an ID"}
+    while (key := ui.show(f"{name} · Add model", items, keys, message=message)) != "Esc":
+        if key == "Enter":
+            found = models[items.selected]
+        elif wire := (_input(ui, "Add model", f"Model ID at {name}", items.filter.value) or "").strip():
+            found = next((m for m in models if m.id == wire), discover.Found(pid, wire))
+        else:
+            continue
+        message = "! This model is already added." if found.id in added else ""
+        if not message and (result := _model_form(ui, cat, pid, found)):
+            return result
+    return ""
+
+
 def _model_form(ui, cat, pid, found=None, existing=None):
     if existing:
         key, model = existing, cat.models[existing]
     else:
-        if not found:
-            wire = _input(ui, "Add model", f"Model ID at {pid}")
-            if wire is None:
-                return ""
-            found = discover.Found(pid, wire)
         key, model = discover.derive(pid, found, cat)
-    fields = {"Name": model["name"], "Context": str(model["context"]), "Efforts": ", ".join(model["efforts"]),
+    fields = {"Name": model["name"], "Context": f"{model['context']:,}", "Efforts": ", ".join(model["efforts"]),
               "Default effort": model["default_effort"] or "", "Can lead": "yes" if model["lead"] else "no"}
     if not existing:
         fields = {"Short name": key, **fields}
-        details = "\n".join([f"{pid} · {found.id}", *(f"{k}: {v}" for k, v in fields.items())])
+        details = "\n".join([f"{pid} · {found.id}", *(f"{k}: {v or 'none'}" for k, v in fields.items())])
+        guessed = [what for what, value in (("context", found.context), ("efforts", found.efforts)) if value is None]
+        if guessed:
+            details += f"\n\nA guess, as the provider does not say: {', '.join(guessed)}."
         action = tui.Dialog("Add model", details, ("Cancel", "Edit", "Add"), focus=2).run(ui)
         if action == "Add":
-            return "✓ Added " + discover.add(pid, found.id)
+            return "✓ Added " + discover.add(pid, found.id, found)
         if action != "Edit":
             return ""
     form = tui.Form(fields, choices={"Can lead": ["yes", "no"]})
     while _submitted(ui, f"Edit {key}", form):
         v = form.values
         try:
-            changes = dict(name=v["Name"], context=int(v["Context"]), efforts=v["Efforts"].replace(",", " ").split(),
-                           default_effort=v["Default effort"] or None, lead=v["Can lead"] == "yes")
+            changes = dict(name=v["Name"], context=int(v["Context"].replace(",", "")), lead=v["Can lead"] == "yes",
+                           efforts=v["Efforts"].replace(",", " ").split(), default_effort=v["Default effort"] or None)
             catalog.check_model(dict(model, key=v.get("Short name", key), **changes))
             if not existing:
-                return "✓ Added " + discover.add(pid, found.id, key=v["Short name"], **changes)
+                return "✓ Added " + discover.add(pid, found.id, found, key=v["Short name"], **changes)
             with catalog.edit_config() as config:
                 config["models"][key].update(changes)
         except ValueError:
@@ -767,23 +799,28 @@ def _model_form(ui, cat, pid, found=None, existing=None):
 
 def _providers(ui):
     index, message = 0, ""
-    keys = {"Enter": "connect or view", "e": "edit", "x": "remove", "t": "test", "n": "new", "u": "refresh"}
+    known = catalog.load()
+    start = {m.provider for m in discover.unseen(creds.connected(known))}  # The card said "c to see them".
     while True:
-        cat, state = catalog.load(), discover.saved()
-        connected, news = creds.connected(cat), discover.news()
+        cat, state, news = catalog.load(), discover.saved(), discover.news()
+        start = start or cat.providers.keys() - known.providers.keys()
+        known = cat
+        connected = creds.connected(cat)
+        keys = {"Enter": "open" if connected else "connect", "a": "add model", "n": "new provider", "e": "edit",
+                "x": "remove", "t": "test connection", "u": "check for new models"}
         rows, entries = [], []
         errors = {pid: discover.listing_error(code) for pid, code in state.get("errors", {}).items()
                   if pid not in ("release", "catalog")}
         for pid, provider in cat.providers.items():
             mode = connected.get(pid, "disabled" if provider["disabled"] else "not connected")
-            rows.append((provider["name"], "no key needed" if mode == "keyless" else mode, errors.get(pid, "")))
+            if pid in start:
+                index, start = len(rows), ()
+            new = [m.id for m in news if m.provider == pid and pid in connected]
+            notes = [errors.get(pid), f"{len(new)} new: {', '.join(new)}" if new else None]
+            rows.append((provider["name"], "no key needed" if mode == "keyless" else mode, " · ".join(filter(None, notes))))
             entries.append((pid, None))
             if pid not in connected:
                 continue
-            for found in news:
-                if found.provider == pid:
-                    rows.append(("  " + found.name, "new", found.id))
-                    entries.append((pid, found))
             for key, m in cat.models.items():
                 if m["provider"] == pid:
                     details = ", ".join(m["efforts"])
@@ -794,20 +831,20 @@ def _providers(ui):
         items = tui.List(rows, index=index)
         key = ui.show("Providers and models", items, keys, message=message)
         message = ""
+        if items.selected is not None:
+            index = items.selected
         try:
             if key == "Esc":
+                discover.mark_viewed(state.get("at", ""))
                 return
             if key == "u":
                 message = _refresh(cat, connected)
+            elif key == "n":
+                message = _provider_form(ui, cat)
             elif items.selected is not None:
-                index = items.selected
                 pid, model = entries[index]
-                if model is None or key == "t":
+                if model is None or key in ("a", "t"):
                     message = _provider_action(ui, key, cat, pid, connected.get(pid), errors.get(pid))
-                elif key == "n":
-                    message = _model_form(ui, cat, pid)
-                elif isinstance(model, discover.Found):
-                    message = "! This model has not been added yet." if key == "x" else _model_form(ui, cat, pid, model)
                 elif key == "Enter":
                     info = cat.models[model]
                     body = [f"{pid} · {info['wire']}", f"Family: {info['family']}", f"Context: {info['context']:,}",

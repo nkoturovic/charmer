@@ -77,6 +77,7 @@ and key file. This doesn't restrict other programs running as you.
   latest release, the signed catalog on GitHub and the model lists below
   for connected providers. No prompt is sent. Turning off daily checks
   doesn't stop the other connections, Claude Code's own requests or tools.
+- **Adding a model or testing a provider** on screen requests its model list.
 
 | Model list | Credentials sent |
 |---|---|
