@@ -98,6 +98,7 @@ for its major and minor version, signed with the release key in the
 `charmer-catalog` namespace. It saves `catalog.json` and its signature in
 `~/.local/state/charmer/`. Doctor rechecks the signature; ordinary launches
 don't. If verification fails, set the suspect copy aside, run
-`charmer models refresh` and check again before continuing.
+`charmer models refresh` and check again before continuing. A catalog that
+clashes with your own models isn't saved; the refresh says which name to change.
 
 [Report a security problem privately](https://github.com/nkoturovic/charmer/security/advisories/new).

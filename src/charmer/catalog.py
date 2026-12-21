@@ -255,11 +255,11 @@ def update_path():
     return util.state_dir() / "catalog.json"
 
 
-def _base_catalog():
+def _base_catalog(update=None):
     data = util.read_json(Path(__file__).parent / "data/catalog.json")
     # discover stores an update only after its signature verified, and doctor checks it again; checking here too
     # would put ssh-keygen on the /cm path.
-    update = util.read_json(update_path())
+    update = update or util.read_json(update_path())
     release = ".".join(__version__.split(".")[:2])
     if update and update["serial"] > data["serial"] and release in update.get("for", []):
         data["serial"] = update["serial"]
@@ -268,9 +268,9 @@ def _base_catalog():
     return Catalog(**data)
 
 
-def load(user=None):
-    """The catalog with the user's charmer.json applied, or with a candidate document to check before saving it."""
-    cat = _base_catalog()
+def load(user=None, update=None):
+    """The catalog with the user's charmer.json applied. Either document can be a candidate to check before saving it."""
+    cat = _base_catalog(update)
     user = deepcopy(user) if user else config()
     _providers(cat, user)
     _models(cat, user["models"])

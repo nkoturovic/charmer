@@ -140,7 +140,7 @@ class DiscoverTest(unittest.TestCase):
         discover.refresh()
         self.assertEqual(util.read_json(self.cache)["errors"], {
             "mistral": "401", "kimi": "403", "meta": "404", "deepseek": "unreachable",
-            "catalog": "could not verify a catalog update"})
+            "catalog": "catalog update: offline"})
         unpublished = util.CharmerError("the server returned HTTP 404")
         unpublished.status = 404
         self.responses[CATALOG] = unpublished
@@ -271,9 +271,9 @@ class DiscoverTest(unittest.TestCase):
         signers.write_text("release@charmer " + good.with_suffix(".pub").read_text())
         self.enterContext(patch.object(update, "SIGNERS", signers))
 
-        def publish(serial, versions, key=good, namespace="charmer-catalog"):
+        def publish(serial, versions, key=good, namespace="charmer-catalog", name="sol"):
             data = {"serial": serial, "for": versions, "codex": {"version": str(serial)},
-                    "models": {"sol": dict(self.cat.models["sol"], wire="gpt-next")}}
+                    "models": {name: dict(self.cat.models["sol"], wire="gpt-next")}}
             raw = self.responses[CATALOG] = json.dumps(data).encode()
             signed = subprocess.run(["ssh-keygen", "-Y", "sign", "-n", namespace, "-f", key],
                                     input=raw, capture_output=True, check=True)
@@ -308,3 +308,13 @@ class DiscoverTest(unittest.TestCase):
         self.assertIsNone(discover.check_stored())
         self.assertEqual(path.read_bytes(), self.responses[CATALOG])
         self.apply.assert_called_once_with()
+        with catalog.edit_config() as doc:
+            doc["models"]["mine"] = {"provider": "mistral", "wire": "own", "name": "Mine", "context": 200000}
+        saved = path.read_bytes()
+        self.assertEqual(publish(5, [SERIES], name="mine"), 3)
+        self.assertEqual(discover.saved()["errors"]["catalog"], "catalog update: model key mine is already in use")
+        self.assertEqual((path.read_bytes(), catalog.load().serial), (saved, 3))
+        self.apply.side_effect = util.CharmerError("the running gateway did not take the change")
+        self.assertEqual(publish(6, [SERIES]), 6)
+        self.assertIn("did not take the change", discover.saved()["errors"]["catalog"])
+        self.assertEqual(catalog.load().serial, 6)
