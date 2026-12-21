@@ -84,8 +84,12 @@ def _check_settings(settings):
     _require(profile is None or _matches(r".+", profile), "default_profile needs a profile name")
 
 
+def config_path():
+    return util.config_dir() / "charmer.json"
+
+
 def config():
-    doc = util.read_json(util.config_dir() / "charmer.json", {})
+    doc = util.read_json(config_path(), {})
     _require(isinstance(doc, dict) and doc.setdefault("version", 1) == 1, "expected charmer.json version 1")
     for section in ("settings", "consents", "providers", "models", "profiles", "gateway_models"):
         _require(isinstance(doc.setdefault(section, {}), dict), f"{section} must be an object")
@@ -102,7 +106,7 @@ def edit_config():
         yield doc
         _check_settings(doc["settings"])
         load(doc)  # Never save a file that would not load: the user could only repair it by hand.
-        util.write_json(util.config_dir() / "charmer.json", doc)
+        util.write_json(config_path(), doc)
 
 
 def _endpoint(value, keyed, port):

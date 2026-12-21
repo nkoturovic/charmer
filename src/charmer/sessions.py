@@ -41,7 +41,7 @@ def lock(session_id, wait=10.0):
 
 def load(session_id):
     rec = util.read_json(_path(session_id))
-    if not rec or rec.get("id") != session_id or rec.get("version") != 5:
+    if not isinstance(rec, dict) or rec.get("id") != session_id or rec.get("version") != 5:
         raise CharmerError(f"cannot find session {session_id}", "choose an id from charmer sessions list")
     return rec
 

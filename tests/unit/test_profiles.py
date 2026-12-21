@@ -1,9 +1,11 @@
 import os
 import tempfile
 import unittest
+import uuid
+from pathlib import Path
 from unittest.mock import patch
 
-from charmer import catalog, profiles, sessions
+from charmer import catalog, profiles, sessions, util
 from charmer.util import CharmerError
 
 
@@ -64,6 +66,67 @@ class ProfilesTest(unittest.TestCase):
         profiles.save("openai", {"lead": "sol"})
         profiles.remove("openai")
         self.assertEqual(sessions.load(other["id"]), other)
+
+    def meanwhile(self, name, act):
+        """Another command acts just before this one gets the lock with this name."""
+        real, acts = util.lock, [act]
+
+        def lock(path, wait=10.0):
+            if Path(path).name == name and acts:
+                acts.pop()()
+            return real(path, wait)
+
+        return patch.object(util, "lock", lock)
+
+    def test_rename_copy_and_removal_do_not_undo_another_command(self):
+        profiles.copy("claude", "mine")
+        doc, theirs = profiles.get("mine"), {"lead": "sol"}
+        for change in (profiles.rename, profiles.copy):
+            with self.meanwhile("charmer.json.lock", lambda: profiles.save("work", theirs)):
+                with self.subTest(change=change), self.assertRaisesRegex(CharmerError, "already exists"):
+                    change("mine", "work")
+            self.assertEqual((profiles.get("mine"), profiles.get("work")), (doc, theirs))
+            profiles.remove("work")
+        rec = sessions.new("/", profile="mine")
+        for change, args, choice in ((profiles.rename, ("mine", "work"), dict(profile="openai")),
+                                     (profiles.remove, ("work",), dict(profile=None, lineup=theirs))):
+            sessions.save(dict(rec, profile=args[0]))
+            with self.meanwhile(rec["id"] + ".lock", lambda: sessions.save(rec | choice)):
+                change(*args)
+            self.assertEqual(sessions.load(rec["id"]), rec | choice)
+
+    def test_a_failed_rename_or_removal_leaves_every_session_with_its_lineup(self):
+        profiles.copy("claude", "mine")
+        profiles.set_default("mine")
+        ids = sorted(str(uuid.uuid4()) for _ in range(3))
+        for i in ids:
+            sessions.save(dict(sessions.new("/", profile="mine"), id=i))
+        for text in ("{", "[1]", '{"version": 4}'):  # Nobody can resume these, so they must not stop anything.
+            util.write_private(util.state_dir() / f"records/{uuid.uuid4()}.json", text)
+        (util.state_dir() / f"records/{uuid.uuid4()}.json").mkdir()
+
+        def state():
+            return catalog.config(), [sessions.load(i) for i in ids]
+
+        def save(rec):
+            write(rec)
+            for i in ids:
+                profiles.for_record(sessions.load(i), catalog.load(), {"anthropic"})  # Never without one, even in between.
+
+        before, write, lock = state(), sessions.save, util.lock
+        self.enterContext(patch.object(sessions, "save", save))
+        with sessions.lock(ids[1]), patch.object(util, "lock", lambda path, wait=10.0: lock(path, 0)):
+            with self.assertRaisesRegex(CharmerError, "held by another"):
+                profiles.rename("mine", "work")
+            self.assertEqual(state(), before)
+            with self.assertRaisesRegex(CharmerError, "held by another"):
+                profiles.remove("mine")
+            self.assertEqual(state(), before)
+        profiles.rename("mine", "work")
+        self.assertEqual([sessions.load(i)["profile"] for i in ids], ["work"] * 3)
+        doc = profiles.get("work")
+        profiles.remove("work")
+        self.assertEqual([(sessions.load(i)["profile"], sessions.load(i)["lineup"]) for i in ids], [(None, doc)] * 3)
 
     def test_preferences_aliases_and_defaults(self):
         doc = {"lead": ["opus", "sol:ultracode", "astra"],

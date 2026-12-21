@@ -1,6 +1,6 @@
 """Named profiles, model choices and review assignments."""
 
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,51 +51,74 @@ def _check_new(name):
         raise CharmerError(f"profile {clean(name)} already exists", "choose a new name")
 
 
-def save(name, doc):
+def save(name, doc, new=False):
     cat = catalog.load()
     # Saving does not require signing in to any provider.
     evaluate(doc, cat, cat.providers)
     with catalog.edit_config() as config:
+        if new:
+            _check_new(name)
         config["profiles"][name] = {k: v for k, v in doc.items() if k != "seed"}
 
 
-def _move_sessions(name, **changes):
-    """Sessions that follow a profile must not be left without a lineup when its name goes away."""
+@contextmanager
+def _with_sessions(name):
+    """Change a profile's name and the sessions that follow it together, or change nothing."""
     from charmer import sessions
 
-    for rec in sessions.every():
-        if rec["profile"] == name:
-            with sessions.lock(rec["id"]):
-                sessions.save(sessions.load(rec["id"]) | changes)
+    def matching(session_id, state):
+        rec = {}
+        with suppress(CharmerError, OSError):  # Nobody can resume a damaged record, so it must not stop the others.
+            rec = sessions.load(session_id)
+        return rec if rec | state == rec else None
+
+    def change(old, new):
+        for session_id in followers:
+            if matching(session_id, old):
+                with sessions.lock(session_id):
+                    if rec := matching(session_id, old):  # It can have switched before this got the lock.
+                        sessions.save(rec | new)
+
+    with catalog.edit_config() as config:
+        before, follow, changes = catalog.config(), dict(profile=name, lineup=None), {}
+        yield config, changes
+        records = (util.state_dir() / "records").glob("*.json") if changes else ()
+        followers = [path.stem for path in sorted(records) if matching(path.stem, follow)]
+        try:
+            # Both names exist until every session has changed: not even a crash leaves one without a lineup.
+            util.write_json(catalog.config_path(), dict(config, profiles=before["profiles"] | config["profiles"]))
+            change(follow, changes)
+        except BaseException:
+            change(changes, follow)
+            util.write_json(catalog.config_path(), before)
+            raise
 
 
 def remove(name):
-    with catalog.edit_config() as config:
+    with _with_sessions(name) as (config, changes):
         if name not in config["profiles"]:
             raise CharmerError(f"no editable profile named {clean(name)}", "choose your own profile from charmer profile list")
         doc = config["profiles"].pop(name)
         # Removing your copy of a built-in profile brings the built-in back under the same name.
-        gone = name not in catalog._base_catalog().profiles
-        if gone and config["settings"]["default_profile"] == name:
-            config["settings"]["default_profile"] = None
-    if gone:
-        _move_sessions(name, profile=None, lineup=doc)
+        if name not in catalog._base_catalog().profiles:
+            changes.update(profile=None, lineup=doc)
+            if config["settings"]["default_profile"] == name:
+                config["settings"]["default_profile"] = None
 
 
 def copy(src, dst):
-    _check_new(dst)
-    save(dst, get(src))
+    save(dst, get(src), new=True)
 
 
 def rename(src, dst):
-    if get(src).get("seed"):
-        raise CharmerError("built-in profiles cannot be renamed", "use charmer profile copy SRC DST")
-    _check_new(dst)
-    with catalog.edit_config() as config:
+    with _with_sessions(src) as (config, changes):
+        if get(src).get("seed"):
+            raise CharmerError("built-in profiles cannot be renamed", "use charmer profile copy SRC DST")
+        _check_new(dst)
         config["profiles"][dst] = config["profiles"].pop(src)
+        changes.update(profile=dst)
         if config["settings"]["default_profile"] == src:
             config["settings"]["default_profile"] = dst
-    _move_sessions(src, profile=dst)
 
 
 def set_default(name):
