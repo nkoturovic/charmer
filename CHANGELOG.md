@@ -3,6 +3,26 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/). Earlier
 releases: [2.6.1 changelog](https://github.com/nkoturovic/charmer/blob/v2.6.1/CHANGELOG.md).
 
+## [3.1.1] — 2026-12-21
+
+### Changed
+- Full-screen views and dialogs now have a clean outer margin on all sides (two columns left and right, one row top
+  and bottom) so text never crowds the terminal edge; Card Help fits without scrolling at 80×24 and inline form
+  errors no longer clip on narrow settings labels.
+- Updated the bundled CLIProxyAPI gateway from `8.1.31` to `8.1.35` (adds ML-DSA ClientHello support for newer Claude
+  Code builds and drops the upstreamed Codex cloaking header patch).
+
+### Fixed
+- Reset the incremental UTF-8 key decoder after invalid bytes or non-text keys so a malformed byte never poisons
+  subsequent keystrokes.
+- Sort discovered model effort levels canonically before choosing a default effort when `high` is absent.
+- Omit the `charmer providers set-key` hint when refreshing a keyless server returns HTTP 401 or 403.
+- Guard `charmer gateway status` against a missing `gateway.json` while the gateway is running.
+
+### Going back
+charmer keeps one earlier version. If you update from 3.1.0, `charmer update --rollback` then returns to 3.1.0, and
+the version kept until now is removed.
+
 ## [3.1.0] — 2026-12-21
 
 ### Added
