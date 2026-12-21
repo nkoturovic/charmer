@@ -143,6 +143,18 @@ class Screens(unittest.TestCase):
         self.assertIsNone(screens._editor(self.ui, "mine"))
         self.assertEqual(profiles.get("mine"), doc)
 
+    def test_editor_repairs_choices_that_are_no_longer_offered(self):
+        with catalog.edit_config() as doc:
+            doc["profiles"]["mine"] = {"lead": "mistral-large:turbo", "explore": "none", "compact_percent": 72}
+        self.win.feed("\n", curses.KEY_RIGHT, "\n", *(["j"] * 10), "\n", *(["j"] * 4), "\n\n\n\x13")
+        self.assertEqual(screens._editor(self.ui, "mine"), "mine")
+        picker = "\n".join(next(f for f in self.win.frames if f[1].endswith(" · lead")))
+        self.assertRegex(picker, r"› mistral \(api\)\s+Mistral Large .* high")  # the default, not the lost effort
+        doc = profiles.get("mine")
+        self.assertEqual((doc["lead"], doc["explore"], doc["compact_percent"]), ("mistral-large:ultracode", "native", 65))
+        self.win.feed("\n")
+        self.assertEqual(screens._picker(self.ui, "cm-analyst", "analyst", "mistral-nano:ultracode"), "mistral-nano:high")
+
     def test_direct_returns_a_lead_only(self):
         target = self.play("d/large\n\n")
         self.assertIn("mistral-large", target.lineup["lead"])

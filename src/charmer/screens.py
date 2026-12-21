@@ -37,6 +37,8 @@ def _input(ui, title, prompt, value="", masked=False):
 
 def _cycle(options, value, key):
     step = -1 if key in ("Left", "Shift-Tab") else 1
+    if value not in options:  # A profile can hold a value that is no longer offered.
+        return options[0]
     return options[(options.index(value) + step) % len(options)]
 
 
@@ -246,13 +248,16 @@ def _picker(ui, role, title, current=""):
     keys = {"Enter": "launch" if title == "Direct" else "choose", "Left": "less effort", "Right": "more effort"}
     if role != "lead":
         keys["x"] = "unbind"
+    efforts = [(m["efforts"] or [None]) + (["ultracode"] if role == "lead" else []) for m in models]
     levels = [m["default_effort"] for m in models]
+    saved, _, effort = current.partition(":")
     index = 0
     rows = []
     for i, model in enumerate(models):
-        if current.partition(":")[0] == model["key"]:
+        if model["key"] == cat.aliases.get(saved, saved):
             index = i
-            levels[i] = current.partition(":")[2] or levels[i]
+            if effort in efforts[i]:
+                levels[i] = effort
         rows.append((f"{model['provider']} ({_tag(model['provider'], cat, connected)})",
                      model["name"], model["key"], f"{model['context']:,}", levels[i] or "default"))
     items = tui.List(rows, ("Provider", "Model", "Short name", "Context", "Effort"),
@@ -269,8 +274,7 @@ def _picker(ui, role, title, current=""):
         model = models[i]
         if key == "Enter":
             return model["key"] + (f":{levels[i]}" if levels[i] else "")
-        efforts = (model["efforts"] or [None]) + (["ultracode"] if role == "lead" else [])
-        levels[i] = _cycle(efforts, levels[i], key)
+        levels[i] = _cycle(efforts[i], levels[i], key)
         items.rows[i] = (*rows[i][:-1], levels[i] or "default")
 
 
@@ -364,7 +368,7 @@ def _editor(ui, name):
     cat = catalog.load()
     original = profiles.get(name, cat)
     doc = deepcopy(original)
-    options = {**profiles.OPTIONS, "compact_percent": (None, *range(60, 96))}
+    options = {**profiles.OPTIONS, "compact_percent": (None, *range(60, 96, 5))}
     labels = ["Explore", "Plan", "General-purpose agents", "Workflows", "Compact at"]
     slots = ["lead", *ROLES]
     index, message = 0, ""
