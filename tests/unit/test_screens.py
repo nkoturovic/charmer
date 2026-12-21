@@ -274,14 +274,17 @@ class Screens(unittest.TestCase):
         self.assertNotIn("✓ Checked for new models.", self.win.writes)
 
     def test_multiple_refresh_failures_keep_update_sentences_and_give_fixes(self):
-        errors = {"openai": "403", "kimi": "404", "mistral": "unreachable", "catalog": "could not check catalog"}
+        with catalog.edit_config() as config:
+            config["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
+        errors = {"openai": "403", "box": "401", "kimi": "404", "mistral": "unreachable", "catalog": "could not check catalog"}
         with patch.object(discover, "refresh", return_value={"errors": errors}):
             self.play("cu\nqq")
         dialog = next(f for f in self.win.frames if "[ Close ]" in "".join(f))
         report = " ".join(line.strip(" │") for line in dialog)
-        for text in ("HTTP 403", "charmer providers sign-in chatgpt", "HTTP 404", "u to retry",
-                     "mistral could not be reached", "could not check catalog"):
+        for text in ("HTTP 403", "charmer providers sign-in chatgpt", "box could not be read (HTTP 401) · u to retry",
+                     "HTTP 404", "u to retry", "mistral could not be reached", "could not check catalog"):
             self.assertIn(text, report)
+        self.assertNotIn("set-key box", report)
 
     def test_provider_test_distinguishes_credentials_from_reachability(self):
         with catalog.edit_config() as config:

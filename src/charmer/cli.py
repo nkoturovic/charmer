@@ -351,7 +351,8 @@ def _key():
 
 def _refresh(cat):
     from charmer import creds, discover, profiles
-    count = len(creds.connected(cat))
+    connected = creds.connected(cat)
+    count = len(connected)
     _status(f"Checking {count} provider{'s' if count != 1 else ''} for new models")
     state = discover.refresh(force=True)
     failed = False
@@ -360,7 +361,8 @@ def _refresh(cat):
             _note(code)
             continue
         failed = True
-        fix = profiles.disconnected(cat, provider).fix if code in ("401", "403") else "charmer models refresh"
+        auth = code in ("401", "403") and connected.get(provider) != "keyless"
+        fix = profiles.disconnected(cat, provider).fix if auth else "charmer models refresh"
         _note(f"{cat.providers[provider]['name']}: {discover.listing_error(code)} · fix: {fix}")
     count = len(state["new"])
     print(f"{count} new model{'s' if count != 1 else ''}: charmer models new")

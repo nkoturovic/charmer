@@ -634,7 +634,7 @@ def _connect(ui, provider):
     return f"✓ Connected. Daily checks for new models are {daily} in Settings."
 
 
-def _refresh(cat):
+def _refresh(cat, connected):
     def progress(provider, index, total):
         tui.status(f"Checking {provider}, {index} of {total}")
 
@@ -645,7 +645,8 @@ def _refresh(cat):
         if pid in ("release", "catalog"):
             failures.append("! " + code)
         else:
-            fix = profiles.disconnected(cat, pid).fix if code in ("401", "403") else "u to retry"
+            auth = code in ("401", "403") and connected.get(pid) != "keyless"
+            fix = profiles.disconnected(cat, pid).fix if auth else "u to retry"
             failures.append(f"! {pid} {discover.listing_error(code)} · {fix}")
     return "\n".join(failures) or "✓ Checked for new models."
 
@@ -792,7 +793,7 @@ def _providers(ui):
             if key == "Esc":
                 return
             if key == "u":
-                message = _refresh(cat)
+                message = _refresh(cat, connected)
             elif items.selected is not None:
                 index = items.selected
                 pid, model = entries[index]

@@ -433,17 +433,20 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.discover.news.assert_called_once_with()
 
     def test_refresh_reports_each_provider_failure_and_still_counts_new_models(self):
+        with catalog.edit_config() as config:
+            config["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
         self.discover.refresh.return_value = dict(new=[{}, {}], errors={
-            "kimi": "401", "openai": "403", "deepseek": "unreachable", "mistral": "404",
+            "kimi": "401", "openai": "403", "box": "401", "deepseek": "unreachable", "mistral": "404",
             "catalog": "could not verify a catalog update"})
-        connections = {"kimi": "key", "openai": "account", "deepseek": "key", "mistral": "key"}
+        connections = {"kimi": "key", "openai": "account", "box": "keyless", "deepseek": "key", "mistral": "key"}
         with patch.object(creds, "connected", return_value=connections):
             out = self.invoke("models", "refresh", tty=True, status=1)
         self.assertEqual(out, "2 new models: charmer models new\n")
         self.assertEqual(self.err.splitlines(), [
-            "Checking 4 providers for new models… Ctrl-C cancels",
+            "Checking 5 providers for new models… Ctrl-C cancels",
             "Kimi: could not be read (HTTP 401) · fix: charmer providers set-key kimi",
             "OpenAI: could not be read (HTTP 403) · fix: charmer providers sign-in chatgpt",
+            "Local: could not be read (HTTP 401) · fix: charmer models refresh",
             "DeepSeek: could not be reached · fix: charmer models refresh",
             "Mistral AI: could not be read (HTTP 404) · fix: charmer models refresh",
             "could not verify a catalog update"])
