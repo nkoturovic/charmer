@@ -124,9 +124,17 @@ class Interface(unittest.TestCase):
         rows = [f"row {i}" for i in range(35)]
         rows[3] = "foo"
         self.assertEqual(tui.choose("Choose", rows), 3)
-        self.assertIn("› row 34", self.win.frames[3][20])
+        self.assertIn("› row 34", self.win.frames[3][19])
+        self.assertEqual(self.win.frames[3][20], "    35 of 35")
         self.assertIn("› foo", self.win.frames[-1][4])
         self.assertNotIn("row 4", "".join(self.win.frames[-1]))
+        self.assertNotIn(" of ", "".join(self.win.frames[-1]))
+        self.win.feed("/row 1", curses.KEY_DOWN, "\n")  # an arrow leaves the filter field and moves on
+        self.assertEqual(tui.choose("Choose", rows), 10)
+        self.win.feed("/foo\n\x1b\x1b")
+        self.assertIsNone(tui.choose("Choose", rows))
+        self.assertIn("› foo", self.win.frames[-2][4])
+        self.assertIn("1 of 35", self.win.frames[-1][20])
         self.win.feed("/none\x1bq")
         self.assertIsNone(tui.choose("Choose", rows))
         self.assertIn("No matches", "".join(self.win.frames[-2]))

@@ -342,6 +342,9 @@ class List:
             put(win, y, x, "No matches. Press / to change the filter." if query else self.empty)
             return
         self.index = min(self.index, len(self.matches) - 1)
+        if len(self.matches) > self.page:
+            self.page -= 1
+            put(win, y + height - 1, x + 2, f"{self.index + 1} of {len(self.matches)}", curses.A_DIM)
         self.top = min(self.index, max(self.top, self.index - self.page + 1))
         self.top = min(self.top, max(0, len(self.matches) - self.page))
         columns = zip_longest(self.header, *self.rows, fillvalue="")
@@ -365,13 +368,17 @@ class List:
         if self.editing:
             if key == "Esc":
                 self.filter = TextInput()
-            if key in ("Esc", "Enter"):
+            if key in ("Esc", "Enter", "Up", "Down"):
                 self.editing = False
             elif self.filter.handle(key):
                 self.index = 0
-            return True
+            if key not in ("Up", "Down"):
+                return True
         if key == "/":
             self.editing = True
+            return True
+        if key == "Esc" and self.filter.value:  # First back to the whole list.
+            self.filter = TextInput()
             return True
         index = _move(key, self.index, len(self.matches) - 1, self.page)
         if index is not None:
