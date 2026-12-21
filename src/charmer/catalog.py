@@ -136,6 +136,8 @@ def check_provider(doc, port=None):
     for field in ("family", "notes", "key_header"):
         if field in doc:
             _require(_matches(r".+", doc[field]), f"provider {field} must be text")
+    if "billing" in doc:
+        _require(doc["billing"] in ("api", "plan"), "provider billing must be api or plan")
     for field in ("strip", "passthrough"):
         values = doc.get(field, [])
         _require(isinstance(values, list) and all(_matches(r"[!-~]+", v) for v in values),

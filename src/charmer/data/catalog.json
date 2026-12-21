@@ -24,7 +24,7 @@
       "notes": "In thinking mode, forcing a specific tool returns HTTP 400."
     },
     "kimi": {
-      "name": "Kimi", "family": "moonshot", "kind": "anthropic",
+      "name": "Kimi", "family": "moonshot", "kind": "anthropic", "billing": "plan",
       "base_url": "https://api.kimi.com/coding",
       "key_name": "KIMI_CLAUDE_API_KEY", "key_header": "x-api-key", "strip": ["thinking"],
       "listing": {"url": "https://api.kimi.com/coding/v1/models", "auth": true},
@@ -37,7 +37,7 @@
       "notes": "Messages does not accept max, but Ember and Wonder use max when effort is unset. Tools must list every property as required. Spark and Ember are not live-checked."
     },
     "qwen": {
-      "name": "Qwen", "family": "alibaba", "kind": "anthropic",
+      "name": "Qwen", "family": "alibaba", "kind": "anthropic", "billing": "plan",
       "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic",
       "key_name": "QWEN_CLAUDE_API_KEY",
       "notes": "Qwen 4 Max maps medium to high and max to xhigh. Qwen 4 Max is not live-checked."

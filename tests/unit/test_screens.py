@@ -327,6 +327,19 @@ class Screens(unittest.TestCase):
         self.play("c/mistral\nj\n\nqq")
         self.assertTrue(any("Family: mistral" in "\n".join(f) for f in self.win.frames))
 
+    def test_billing_tags_on_card_picker_and_session_details(self):
+        with catalog.edit_config() as doc:
+            doc["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
+            doc["models"]["box-m"] = dict(name="Box Model", provider="box", wire="box-m", context=200000, lead=True)
+            doc["profiles"]["mix"] = {"lead": "opus", "agents": {"cm-analyst": "kimi-code", "cm-explorer": "box-m", "cm-reviewer": "or-gemini-neon"}}
+            doc["settings"]["default_profile"] = "mix"
+        sessions.save(sessions.new(Path.cwd(), profile="mix"))
+        with patch.object(creds, "connected", return_value={"anthropic": "account", "kimi": "key", "openrouter": "key", "box": "keyless"}):
+            self.play("sv\x1b\x1b", "d\x1b", "q")
+        for text in ("\n".join(self.win.frames[0]), " ".join(l.strip(" │") for l in next(f for f in self.win.frames if "Next resume:" in "\n".join(f))), "\n".join(next(f for f in self.win.frames if "Direct" in f[0]))):
+            for tag in ("anthropic (sub)", "kimi (plan)", "box (local)", "openrouter (api)"):
+                self.assertIn(tag, text)
+
     def test_doctor_restart_interrupts_only_after_consent(self):
         sessions.save(sessions.new(Path.cwd(), profile="balanced"))
         self.gateway.return_value.update(pid=321, state="running", served=0)

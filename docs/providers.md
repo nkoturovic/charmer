@@ -99,6 +99,8 @@ On the command line remove its models first. Replace any profile references.
 
 `charmer models list` shows keys, input limits, efforts and readiness. Look
 for **yes** under **Lead**. Add `--json` for provider model IDs and defaults.
+Lineups and model pickers label each provider by billing: `sub` (account),
+`plan` (coding plan), `api` (API key) or `local` (keyless server).
 Use the short key in a profile, `direct` or `/cm`, for example `sol:xhigh`.
 Omit the effort for the default. In a picker use Left or Right to change it.
 Higher effort can take longer and cost more. `ultracode` is for the lead

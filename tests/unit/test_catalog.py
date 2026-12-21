@@ -35,6 +35,7 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(cat.models["astra-6.2"]["wire"], "gpt-6.2-astra")
         self.assertEqual(cat.models["or-kimi"]["family"], "moonshot")
         self.assertEqual(cat.providers["kimi"]["strip"], ["thinking"])
+        self.assertEqual((cat.providers["kimi"]["billing"], cat.providers["qwen"]["billing"]), ("plan", "plan"))
         self.assertEqual(cat.providers["openai"]["via"], "account")
         self.assertNotIn("max", cat.models["muse"]["efforts"])
         for name, preset in cat.presets.items():
@@ -287,3 +288,11 @@ class CatalogTest(unittest.TestCase):
         cat = catalog.load()
         self.assertEqual(cat.models["ordered"]["efforts"], ["low", "high", "xhigh", "max"])
         self.assertEqual(cat.models["mixed"]["efforts"], ["low", "medium", "high", "xhigh", "max", "alpha", "zeta"])
+
+    def test_provider_billing_validation(self):
+        for billing in ("api", "plan"):
+            catalog.check_provider(dict(PROVIDER, billing=billing))
+            catalog.check_provider(dict(PROVIDER, key_name="MY_KEY", billing=billing))
+        for bad in (None, "", "sub", "local", "api$", "Plan", False, 1, [], {}):
+            with self.subTest(billing=bad), self.assertRaisesRegex(CharmerError, "provider billing must be api or plan"):
+                catalog.check_provider(dict(PROVIDER, billing=bad))

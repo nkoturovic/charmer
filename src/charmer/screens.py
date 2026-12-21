@@ -104,10 +104,19 @@ def _review(lineup, cat):
     return "Review  " + " · ".join(routes)
 
 
-def _lineup(lineup, cat):
+def _tag(pid, cat, connected):
+    mode = connected.get(pid)
+    if mode == "account":
+        return "sub"
+    if mode == "keyless":
+        return "local"
+    return cat.providers[pid].get("billing") or "api"
+
+
+def _lineup(lineup, cat, connected):
     lead = lineup.lead
     window = scope.window(lineup, cat, catalog.config()["settings"])
-    lines = [f"Lead    {lead.name} · {lead.effort or 'default'} · {lead.provider}",
+    lines = [f"Lead    {lead.name} · {lead.effort or 'default'} · {lead.provider} ({_tag(lead.provider, cat, connected)})",
              f"Window  {window.tokens:,} tokens · compact at {window.trigger:,}", ""]
     missing = []
     for role in ROLES:
@@ -115,7 +124,7 @@ def _lineup(lineup, cat):
         if agent := lineup.agents.get(role):
             name = tui._clip(agent.name, 27)
             model = name + " " * (28 - util.cells(name))
-            details = f"{model}{agent.effort or 'default':12}{agent.provider}"
+            details = f"{model}{agent.effort or 'default':12}{agent.provider} ({_tag(agent.provider, cat, connected)})"
         elif role in lineup.unbound:
             details = "not bound · " + lineup.unbound[role]
         else:
@@ -146,7 +155,7 @@ def card(ui=None):
         action, blocked = "launch", ""
         try:
             lineup = profiles.evaluate(cat.profiles[name], cat, connected, name)
-            lines = _lineup(lineup, cat)
+            lines = _lineup(lineup, cat, connected)
             notes.extend(_notes(lineup))
         except CharmerError as exc:
             if exc.message.endswith(" is not connected"):
@@ -231,7 +240,7 @@ def _picker(ui, role, title, current=""):
     models = [m for m in cat.models.values() if m["provider"] in connected and (role != "lead" or m["lead"])]
     models.sort(key=lambda m: m["provider"])
     if ui is None:
-        rows = [f"{m['key']} · {m['name']} · {m['provider']}" for m in models]
+        rows = [f"{m['key']} · {m['name']} · {m['provider']} ({_tag(m['provider'], cat, connected)})" for m in models]
         pick = tui.choose(title, rows, "No models are available. Connect a provider first.")
         return models[pick]["key"] if pick is not None else None
     keys = {"Enter": "launch" if title == "Direct" else "choose", "Left": "less effort", "Right": "more effort"}
@@ -244,7 +253,8 @@ def _picker(ui, role, title, current=""):
         if current.partition(":")[0] == model["key"]:
             index = i
             levels[i] = current.partition(":")[2] or levels[i]
-        rows.append((model["provider"], model["name"], model["key"], f"{model['context']:,}", levels[i] or "default"))
+        rows.append((f"{model['provider']} ({_tag(model['provider'], cat, connected)})",
+                     model["name"], model["key"], f"{model['context']:,}", levels[i] or "default"))
     items = tui.List(rows, ("Provider", "Model", "Short name", "Context", "Effort"),
                      "No models. Esc, then c to connect.", index)
     while True:
@@ -519,7 +529,8 @@ def sessions(ui=None):
                 details = [f"Session ID: {rec['id']}", f"Claude Code session ID: {rec['runtime_id']}",
                            f"Folder: {rec['cwd']}", "Next resume:"]
                 try:
-                    details.extend(_lineup(profiles.for_record(rec, cat, creds.connected(cat)), cat))
+                    connected = creds.connected(cat)
+                    details.extend(_lineup(profiles.for_record(rec, cat, connected), cat, connected))
                 except CharmerError as exc:
                     details.append(_error(exc))
                 tui.Dialog(title, "\n".join(details)).run(ui)
