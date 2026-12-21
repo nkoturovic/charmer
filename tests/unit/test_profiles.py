@@ -97,6 +97,14 @@ class ProfilesTest(unittest.TestCase):
                 change(*args)
             self.assertEqual(sessions.load(rec["id"]), rec | choice)
 
+    def test_a_copy_needs_its_source_until_it_is_saved(self):
+        profiles.copy("claude", "mine")
+        for change, args in ((profiles.rename, ("mine", "work")), (profiles.remove, ("work",))):
+            with self.meanwhile("charmer.json.lock", lambda: change(*args)):
+                with self.subTest(change=change), self.assertRaisesRegex(CharmerError, f"unknown profile: {args[0]}"):
+                    profiles.copy(args[0], "copy")
+            self.assertNotIn("copy", profiles.names())
+
     def follow(self, count):
         """'mine' is the default, and this many sessions follow it. Returns what reads all of that back."""
         profiles.copy("claude", "mine")

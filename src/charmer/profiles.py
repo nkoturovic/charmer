@@ -51,14 +51,16 @@ def _check_new(name):
         raise CharmerError(f"profile {clean(name)} already exists", "choose a new name")
 
 
-def save(name, doc, new=False):
+def _put(config, name, doc):
     cat = catalog.load()
     # Saving does not require signing in to any provider.
     evaluate(doc, cat, cat.providers)
+    config["profiles"][name] = {k: v for k, v in doc.items() if k != "seed"}
+
+
+def save(name, doc):
     with catalog.edit_config() as config:
-        if new:
-            _check_new(name)
-        config["profiles"][name] = {k: v for k, v in doc.items() if k != "seed"}
+        _put(config, name, doc)
 
 
 @contextmanager
@@ -121,7 +123,10 @@ def remove(name):
 
 
 def copy(src, dst):
-    save(dst, get(src), new=True)
+    with catalog.edit_config() as config:
+        doc = get(src)  # Under the lock: it can have been renamed or removed meanwhile.
+        _check_new(dst)
+        _put(config, dst, doc)
 
 
 def rename(src, dst):
