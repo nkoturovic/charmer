@@ -186,9 +186,10 @@ def refresh(force=False, *, schedule=False, progress=None):
             serial = doc["serial"]
             if type(serial) is int and isinstance(doc["for"], list) and __version__.rsplit(".", 1)[0] in doc["for"]:
                 if serial > cat.serial or (serial == cat.serial and check_stored() is not None):
-                    catalog.load(update=doc)  # Saved first, one that clashes with the user's models would stop every command.
-                    util.write_private(catalog.update_path().with_suffix(".json.sshsig"), sig)
-                    util.write_private(catalog.update_path(), raw)
+                    with catalog.lock():  # The user's models must not change between the check and the save.
+                        catalog.load(update=doc)  # Saved first, one that clashes with them would stop every command.
+                        util.write_private(catalog.update_path().with_suffix(".json.sshsig"), sig)
+                        util.write_private(catalog.update_path(), raw)
                     cat = catalog.load()
                     gateway.apply()
         except _ERRORS as exc:

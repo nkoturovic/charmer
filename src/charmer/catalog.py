@@ -98,9 +98,14 @@ def config():
     return doc
 
 
+def lock():
+    """For every change to charmer.json, and for saving an update that was checked against it."""
+    return util.lock(util.config_dir() / "charmer.json.lock")
+
+
 @contextmanager
 def edit_config():
-    with util.lock(util.config_dir() / "charmer.json.lock"):
+    with lock():
         doc = config()
         doc.setdefault("server_id", str(uuid.uuid4()))
         yield doc

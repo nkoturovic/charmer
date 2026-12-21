@@ -289,20 +289,62 @@ class DiscoverTest(unittest.TestCase):
         del self.responses[REGISTRY]
         self.assertEqual(discover.refresh(force=True)["registry"]["claude"], data["claude"])
 
-    def test_signed_catalog(self):
+    def signer(self):
+        """A function that publishes a catalog update, signed with a key this charmer trusts unless told otherwise."""
         good, bad, signers = (util.home() / name for name in ("good", "bad", "allowed_signers"))
         for path in (good, bad):
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path], check=True)
         signers.write_text("release@charmer " + good.with_suffix(".pub").read_text())
         self.enterContext(patch.object(update, "SIGNERS", signers))
 
-        def publish(serial, versions, key=good, namespace="charmer-catalog", name="sol"):
+        def publish(serial, versions=(SERIES,), key=good, namespace="charmer-catalog", name="sol"):
             data = {"serial": serial, "for": versions, "codex": {"version": str(serial)},
                     "models": {name: dict(self.cat.models["sol"], wire="gpt-next")}}
             raw = self.responses[CATALOG] = json.dumps(data).encode()
             signed = subprocess.run(["ssh-keygen", "-Y", "sign", "-n", namespace, "-f", key],
                                     input=raw, capture_output=True, check=True)
             self.responses[CATALOG + ".sshsig"] = signed.stdout
+
+        return publish, bad
+
+    def test_a_catalog_update_and_a_configuration_change_cannot_clash_unseen(self):
+        publish, _ = self.signer()
+        with catalog.edit_config():
+            pass
+        mine = {"provider": "mistral", "wire": "own", "name": "Mine", "context": 200000}
+        edits = []
+
+        def edit(*args):
+            """Another command adds a model whose name the update uses too, once the update was found to fit."""
+            if args[0] == catalog.update_path().with_suffix(".json.sshsig") and not edits:
+                edits.append(True)
+                with self.assertRaisesRegex(util.CharmerError, "held by another"), catalog.edit_config() as doc:
+                    doc["models"]["mine"] = mine
+            write(*args)
+
+        write, lock = util.write_private, util.lock
+        publish(3, name="mine")
+        with patch.object(util, "write_private", edit), patch.object(util, "lock", lambda p, wait=10: lock(p, 0)):
+            self.assertEqual(discover.refresh(force=True)["catalog_serial"], 3)
+        self.assertTrue(edits)
+        self.assertEqual(catalog.load().serial, 3)
+        with self.assertRaisesRegex(util.CharmerError, "mine is already in use"), catalog.edit_config() as doc:
+            doc["models"]["mine"] = mine
+
+        def apply():
+            with catalog.edit_config():  # Applying can need the lock too, so it must be free again by then.
+                pass
+
+        self.apply.side_effect = apply
+        publish(4)
+        with patch.object(util, "lock", lambda p, wait=10: lock(p, 0)):
+            self.assertEqual(discover.refresh(force=True)["errors"].get("catalog"), None)
+
+    def test_signed_catalog(self):
+        sign, bad = self.signer()
+
+        def publish(*args, **kwargs):
+            sign(*args, **kwargs)
             return discover.refresh(force=True)["catalog_serial"]
 
         self.assertEqual(publish(1, [SERIES]), 1)
@@ -316,7 +358,7 @@ class DiscoverTest(unittest.TestCase):
         self.apply.assert_called_once_with()
         self.assertEqual(util.read_json(self.cache)["moved"], {"sol": ["gpt-6.2-sol", "gpt-next"]})
         self.assertEqual(catalog.load().codex["version"], "3")
-        for args in ((4, [SERIES], bad), (4, [SERIES], good, "charmer-release"), (2, [SERIES]),
+        for args in ((4, [SERIES], bad), (4, [SERIES], util.home() / "good", "charmer-release"), (2, [SERIES]),
                      (4, ["4.0"]), (4, SERIES)):
             self.assertEqual(publish(*args), 3)
             self.assertIsNone(discover.check_stored())
