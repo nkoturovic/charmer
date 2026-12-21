@@ -30,7 +30,7 @@ class DoctorTest(unittest.TestCase):
         charmer.discover.release_available.return_value = None
         charmer.discover.news.return_value = []
         charmer.sessions.every.return_value = []
-        charmer.update.installed.return_value.version = "3.0.0"
+        charmer.update.installed.side_effect = util.CharmerError("charmer is not installed")
         self.enterContext(patch.object(util, "launcher", return_value=str(self.home / "launcher")))
         self.enterContext(patch.object(gateway, "binary", return_value=self.home / "binary"))
         for path in (Path(util.launcher()), gateway.binary()):
@@ -195,7 +195,7 @@ class DoctorTest(unittest.TestCase):
     def test_policy_agents_proxy_and_user_settings(self):
         util.write_json(doctor.POLICY / "managed-settings.d/local.json", {"allowManagedHooksOnly": True})
         agent = Path.cwd() / ".claude/agents/example.md"
-        util.write_private(agent, '---\nname: "cm-analyst"\n---\n')
+        util.write_private(agent, '---\nname: "cm-analyst"\n---\n'.encode() + b"caf\xe9")
         os.environ["https_proxy"] = self.secret
         util.write_json(self.user, {"model": "charmer-" + self.secret})
         self.check_rows([

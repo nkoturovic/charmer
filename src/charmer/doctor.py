@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from charmer import catalog, creds, gateway, util
+from charmer import __version__, catalog, creds, gateway, util
 from charmer.util import CharmerError
 
 POLICY = Path("/Library/Application Support/ClaudeCode" if sys.platform == "darwin" else "/etc/claude-code")
@@ -55,8 +55,6 @@ def as_text(checks):
 
 
 def _gateway(cat, connected, add):
-    from charmer import update
-
     config = catalog.config()
     port = config["settings"]["port"]
     restart = gateway.RESTART + " (between turns)"
@@ -72,8 +70,7 @@ def _gateway(cat, connected, add):
     elif running.kind == "charmer2":
         return add("old-gateway", "attention", "The charmer 2 gateway is running.", restart)
     elif running.exe != gateway.binary():
-        version = update.installed().version
-        add("installed", "attention", f"The running gateway differs from the one in charmer {version}.", restart)
+        add("installed", "attention", f"The running gateway differs from the one in charmer {__version__}.", restart)
     try:
         token = gateway._read_token()
     except CharmerError:
@@ -200,7 +197,7 @@ def run():
                     or doc.keys() & {"model", "availableModels", "forceLoginOrgUUID", "allowedProviders"}):
                 add("policy", "block", "Managed policy overrides charmer.", "ask your administrator about Claude Code policy")
         for path in Path.cwd().glob(".claude/agents/*.md"):
-            if re.search(r'''(?m)^name:\s*['"]?cm-''', path.read_text().split("\n---")[0]):
+            if re.search(r'''(?m)^name:\s*['"]?cm-''', path.read_text(errors="replace").split("\n---")[0]):
                 add("agent", "block", "A project agent uses a charmer name.", f"rename the agent in {path}")
         proxy = any(v for k, v in os.environ.items() if k.lower() in ("http_proxy", "https_proxy", "all_proxy"))
         bypass = os.getenv("no_proxy") or os.getenv("NO_PROXY", "")
