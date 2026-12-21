@@ -78,7 +78,8 @@ def _models(cat, provider, route, payload):
                 payload["filter"].append({"models": [{"name": alias, "protocol": "claude"}],
                                           "params": provider["strip"]})
     if models:
-        models.extend(_mapping(wire, wire) for wire in provider.get("passthrough", []))
+        listed = {model["alias"] for model in models}  # The user can add one of these names as a model.
+        models.extend(_mapping(wire, wire) for wire in provider.get("passthrough", []) if wire not in listed)
     return models
 
 

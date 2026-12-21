@@ -19,7 +19,7 @@ from charmer.util import CharmerError
 
 def example():
     providers = {
-        "a": {"kind": "claude-account", "passthrough": ["fallback"],
+        "a": {"kind": "claude-account", "passthrough": ["wire-a", "fallback"],  # The first one is also a model of its own.
               "key": {"name": "A_KEY", "base_url": "https://a.invalid"}},
         "b": {"kind": "chatgpt-account", "key": {"name": "B_KEY", "base_url": "https://b.invalid/v1"}},
         "c": {"kind": "anthropic", "key_name": "C_KEY", "base_url": "https://c.invalid",
