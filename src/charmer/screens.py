@@ -69,6 +69,13 @@ def _update(version):
                             progress=_progress)
 
 
+def _local_time(stamp):
+    try:
+        return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M")
+    except (ValueError, TypeError, OverflowError):  # One damaged record must not hide the others.
+        return "unknown"
+
+
 def _notes(lineup):
     notes, families = [], []
     for note in lineup.notes:
@@ -482,8 +489,8 @@ def sessions(ui=None):
         data = [r for r in records.every() if not here or r["cwd"] == str(Path.cwd())]
         # The details show the whole path; here its end says more than its beginning.
         rows = [("●" if records.running(r) else "○", r["title"] or r["id"][:8],
-                 r["profile"] or _preference(r["lineup"]["lead"]), Path(r["cwd"]).name,
-                 datetime.fromisoformat(r["last_used"]).astimezone().strftime("%Y-%m-%d %H:%M")) for r in data]
+                 r["profile"] or _preference(r["lineup"]["lead"]), Path(r["cwd"]).name or r["cwd"],
+                 _local_time(r["last_used"])) for r in data]
         if ui is None:
             pick = tui.choose("Resume a session", ["  ".join(row) for row in rows],
                               "No sessions yet. Start one with charmer.")

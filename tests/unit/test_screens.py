@@ -216,6 +216,16 @@ class Screens(unittest.TestCase):
         for text in ("Fix the flaky gateway test", "my-app", "2026-12-22 08:30"):
             self.assertIn(text, row)
 
+    def test_sessions_with_a_damaged_time_or_in_the_root_folder_are_listed(self):
+        for stamp in ("yesterday", "", None, 5, "9999-12-31T23:59:59Z"):
+            sessions.save(dict(sessions.new("/", profile="direct"), last_used=stamp))
+        with patch.dict("os.environ", TZ="Asia/Tokyo"):
+            time.tzset()
+            self.addCleanup(time.tzset)
+            self.play("sqq")
+        for row in self.win.frames[1][4:9]:
+            self.assertRegex(row, r"direct +/ +unknown$")
+
     def test_session_preferences_details_and_role_names(self):
         rec = sessions.new(Path.cwd(), lineup={"lead": ["opus", "astra"]})
         sessions.save(rec)

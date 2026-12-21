@@ -55,7 +55,7 @@ def save(rec):
 
 def every():
     records = (load(path.stem) for path in (util.state_dir() / "records").glob("*.json"))
-    return sorted(records, key=lambda rec: rec["last_used"], reverse=True)
+    return sorted(records, key=lambda rec: str(rec["last_used"]), reverse=True)
 
 
 def find(text):
