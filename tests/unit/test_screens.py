@@ -408,7 +408,7 @@ class Screens(unittest.TestCase):
         self.assertEqual(added, [False, True, True, False])  # shown until a key asks for something else
 
     def test_new_models_are_announced_once_and_stay_reachable_offline(self):
-        now = "2026-12-21T10:00:00Z"
+        now = util.now()
         rows = [dict(provider=p, id=i, name=i, context=None, efforts=None, target=None, found=now)
                 for p, i in (("mistral", "one"), ("mistral", "two"), ("kimi", "hidden"))]
         util.write_json(util.state_dir() / "refresh.json", {"at": now, "new": rows})
@@ -422,7 +422,7 @@ class Screens(unittest.TestCase):
             self.play("c/mistral ai\na", "qqq")
         frame = self.win.frames[-3]
         self.assertIn("  ! The list could not be reached.", frame)
-        self.assertRegex("\n".join(frame), r"› one\s+new 2026-12-21\s+one\n\s+two")
+        self.assertRegex("\n".join(frame), rf"› one\s+new {now[:10]}\s+one\n\s+two")
 
     def test_refresh_progress_and_failures(self):
         state = {}

@@ -140,6 +140,21 @@ class DiscoverTest(unittest.TestCase):
         self.assertEqual([row["id"] for row in state["new"]], ["next"])  # a month on, the others are no news
         self.assertIn("fresh", state["seen"]["mistral"])
 
+    def test_a_model_is_new_for_thirty_days_to_the_second_with_or_without_a_refresh(self):
+        url = self.connect("mistral", "mistral")
+        with patch.object(util, "now", return_value="2026-12-21T10:00:00Z") as now:
+            discover.refresh()
+            self.responses[url] = [{"id": "fresh"}]
+            discover.refresh(force=True)
+            saved = self.cache.read_text()
+            for at, count in (("2027-01-20T09:59:59Z", 1), ("2027-01-20T10:00:00Z", 0)):
+                with self.subTest(at=at):
+                    now.return_value = at
+                    util.write_private(self.cache, saved)
+                    self.assertEqual((len(discover.news()), len(discover.unseen({"mistral"}))), (count, count))
+                    self.assertEqual(self.cache.read_text(), saved)
+                    self.assertEqual(len(discover.refresh(force=True)["new"]), count)
+
     def test_new_is_removed_only_for_matching_provider_and_wire(self):
         urls = [self.connect("mistral", "mistral"), self.connect("meta", "openai")]
         discover.refresh()

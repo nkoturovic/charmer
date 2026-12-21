@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 
 from charmer import __version__, catalog, creds, gateway, importer, net, update, util
 from charmer.util import CharmerError
@@ -220,8 +220,7 @@ def refresh(force=False, *, schedule=False, progress=None):
                     pending[provider, row.id] = dict(vars(row), found=state["at"])
                 ids.add(row.id)
             seen[provider] = sorted(ids)
-        month = str(date.fromisoformat(today) - timedelta(days=30))  # Nothing is lost: the provider still lists it.
-        state["new"] = [row for pair, row in pending.items() if pair not in wires and row["found"] > month]
+        state["new"] = _still_new(pending.values(), wires)
         # Keep the last list when this request failed: adding an account model needs it.
         state["registry"] = state.get("registry", {}) | {k: rows for k, rows in registry.items() if isinstance(rows, list)}
         current = {k: targets.get(k) if m["floating"] else m["wire"] for k, m in cat.models.items()}
@@ -238,9 +237,15 @@ def release_available():
         return release
 
 
+def _still_new(rows, known):
+    """A model is new until it is added, for 30 days at most. Nothing is lost then: the provider still lists it."""
+    month = f"{datetime.fromisoformat(util.now()) - timedelta(days=30):%Y-%m-%dT%H:%M:%SZ}"
+    return [row for row in rows if (row["provider"], row["id"]) not in known and row["found"] > month]
+
+
 def news():
     known = {(m["provider"], m["wire"]) for m in catalog.load().models.values()}
-    models = (Found(**row) for row in saved().get("new", []) if (row["provider"], row["id"]) not in known)
+    models = (Found(**row) for row in _still_new(saved().get("new", []), known))
     return sorted(models, key=lambda m: m.found, reverse=True)
 
 
