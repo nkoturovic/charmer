@@ -533,7 +533,7 @@ def sessions(ui=None):
                     details.extend(_lineup(profiles.for_record(rec, cat, connected), cat, connected))
                 except CharmerError as exc:
                     details.append(_error(exc))
-                tui.Dialog(title, "\n".join(details)).run(ui)
+                ui.show(title, tui.TextView("\n".join(details)), {})
         except (CharmerError, OSError) as exc:
             message = _error(exc)
 
@@ -698,7 +698,7 @@ def _provider_action(ui, key, cat, pid, mode, error):
         buttons.append("Use an API key instead" if p["via"] == "account" else "Use the account instead")
     status = "no key needed" if mode == "keyless" else mode or "Not connected"
     url = (p["key"] if p.get("via") == "key" else p).get("base_url")
-    key_line = f"Key: {p['key_name']}" if p.get("via") != "account" and p.get("key_name") else None
+    key_line = f"Key name: {p['key_name']}" if p.get("via") != "account" and p.get("key_name") else None
     body = "\n".join(filter(None, [pid, status, url, key_line, p.get("notes"), error]))
     choice = tui.Dialog(name, body, buttons, focus=0 if mode else 1).run(ui)
     if choice == "Add model":

@@ -311,9 +311,9 @@ class Screens(unittest.TestCase):
             config["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
         cat = catalog.load()
         for pid, mode, present, absent in (
-            ("openai", "key", ("https://api.openai.com/v1", "Key: PLATFORM_OPENAI_API_KEY"), ()),
-            ("anthropic", "account", ("account",), ("Key:",)),
-            ("box", "keyless", ("http://box.lan/v1",), ("Key:",)),
+            ("openai", "key", ("https://api.openai.com/v1", "Key name: PLATFORM_OPENAI_API_KEY"), ()),
+            ("anthropic", "account", ("account",), ("Key name:",)),
+            ("box", "keyless", ("http://box.lan/v1",), ("Key name:",)),
         ):
             self.win.frames.clear()
             self.win.feed("\n")
@@ -331,14 +331,28 @@ class Screens(unittest.TestCase):
         with catalog.edit_config() as doc:
             doc["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
             doc["models"]["box-m"] = dict(name="Box Model", provider="box", wire="box-m", context=200000, lead=True)
-            doc["profiles"]["mix"] = {"lead": "opus", "agents": {"cm-analyst": "kimi-code", "cm-explorer": "box-m", "cm-reviewer": "or-gemini-neon"}}
+            doc["profiles"]["mix"] = {
+                "lead": "opus",
+                "agents": {"cm-analyst": "kimi-code", "cm-explorer": "box-m", "cm-reviewer": "or-gemini-neon"},
+            }
             doc["settings"]["default_profile"] = "mix"
         sessions.save(sessions.new(Path.cwd(), profile="mix"))
-        with patch.object(creds, "connected", return_value={"anthropic": "account", "kimi": "key", "openrouter": "key", "box": "keyless"}):
+        connected = {"anthropic": "account", "kimi": "key", "openrouter": "key", "box": "keyless"}
+        with patch.object(creds, "connected", return_value=connected):
             self.play("sv\x1b\x1b", "d\x1b", "q")
-        for text in ("\n".join(self.win.frames[0]), " ".join(l.strip(" │") for l in next(f for f in self.win.frames if "Next resume:" in "\n".join(f))), "\n".join(next(f for f in self.win.frames if "Direct" in f[0]))):
-            for tag in ("anthropic (sub)", "kimi (plan)", "box (local)", "openrouter (api)"):
-                self.assertIn(tag, text)
+        card = self.win.frames[0]
+        details = next(f for f in self.win.frames if "Next resume:" in "\n".join(f))
+        picker = "\n".join(next(f for f in self.win.frames if "Direct" in f[0]))
+        pairs = (
+            ("Lead", "anthropic (sub)"),
+            ("analyst", "kimi (plan)"),
+            ("explorer", "box (local)"),
+            ("reviewer", "openrouter (api)"),
+        )
+        for role, tag in pairs:
+            self.assertTrue(any(role in line and tag in line for line in card), (role, tag, card))
+            self.assertTrue(any(role in line and tag in line for line in details), (role, tag, details))
+            self.assertIn(tag, picker)
 
     def test_doctor_restart_interrupts_only_after_consent(self):
         sessions.save(sessions.new(Path.cwd(), profile="balanced"))
