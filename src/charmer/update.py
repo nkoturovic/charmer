@@ -244,7 +244,7 @@ def apply(release, confirm, *, progress=None):
             claude.ensure(wanted=wanted, confirm=lambda _: True, progress=progress)
         _publish(bundle, release.version)
     return (f"Updated to {release.version}. The gateway still runs the old version "
-            "until you restart it: charmer gateway restart.")
+            "until you restart it: charmer gateway restart. To go back: charmer update --rollback.")
 
 
 def _idle():

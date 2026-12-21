@@ -257,6 +257,8 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
         self.screens.card.side_effect = None
         self.screens.card.return_value = None
         self.invoke(tty=True)
+        self.screens.card.return_value = "Updated to 4.0.0.\x1b"
+        self.assertEqual(self.invoke(tty=True), "Updated to 4.0.0.\n")
         self.assertEqual(self.launch.perform.call_count, 3)
 
     def test_line_mode_routes_to_the_same_screens(self):

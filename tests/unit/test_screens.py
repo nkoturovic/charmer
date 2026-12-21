@@ -123,10 +123,18 @@ class Screens(unittest.TestCase):
             doc["imported"] = {"from": "2.6.1", "summary": "Imported example"}
         with patch.object(discover, "release_available", return_value="3.1.0"):
             with patch.object(update, "apply", side_effect=lambda r, ask, progress: "Updated" if ask("Update?") else None):
-                self.play("iu\nq")
+                self.assertIsNone(self.play("iunq"))
+                self.assertEqual(self.play("u\n"), "Updated")  # and the old version does not stay on screen
         self.assertIn("Imported example", "".join(self.win.frames[0]))
         self.assertEqual(catalog.config()["imported"], {"from": "2.6.1"})
-        self.assertIn("Updated", self.win.frames[-1][-3])
+
+    def test_only_a_newer_version_has_a_key(self):
+        for name, version in (("current", "3.2.0"), ("previous", "3.1.1")):
+            util.write_json(util.install_root() / name / "MANIFEST.json", {"version": version, "target": "test"})
+        self.assertEqual(update.installed().previous, "3.1.1")
+        with patch.object(update, "rollback", side_effect=AssertionError):
+            self.play("?\x1buq")
+        self.assertNotIn("go back to", "\n".join(sum(self.win.frames, [])))
 
     def test_profile_copy_default_rename_remove(self):
         self.play("pnmine\n rnew\nx\nx yqq")

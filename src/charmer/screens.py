@@ -63,21 +63,10 @@ def _acquire():
         return "✓ Claude Code is ready."
 
 
-def _update(ui, version, previous):
-    def confirm(plan):
-        nonlocal back
-        buttons = ("Cancel", "Update", "Go back") if previous else ("Cancel", "Update")
-        choice = tui.Dialog("Update charmer", plan, buttons, focus=1).run(ui)
-        back = choice == "Go back"
-        return choice == "Update"
-
-    back = not version
-    if version:
-        tui.status("Checking the update")
-        result = update.apply(update.Release(version, None), confirm, progress=_progress)
-    if back:
-        result = update.rollback(lambda text: tui.confirm("Previous version", text, "Go back", False))
-    return "✓ " + result if result else ""
+def _update(version):
+    with tui.waiting("Checking the update"):
+        return update.apply(update.Release(version, None), lambda plan: tui.confirm("Update charmer", plan, "Update", False),
+                            progress=_progress)
 
 
 def _notes(lineup):
@@ -185,14 +174,9 @@ def card(ui=None):
             keys["i"] = "dismiss import notice"
         if pending := gateway.status()["restart_pending"]:
             notes.append(f"{pending} · h then g to restart")
-        version = discover.release_available()
-        previous = None
-        with suppress(CharmerError):
-            previous = update.installed().previous
-        if version:
+        if version := discover.release_available():
             notes.append(f"charmer {version} is available · u to update")
-        if version or previous:
-            keys["u"] = "update" if version else "go back to " + previous
+            keys["u"] = "update"
         if count := len(discover.news()):
             notes.append(f"{count} new model{'s' if count != 1 else ''} · c to see {'them' if count != 1 else 'it'}")
         if moved := discover.saved().get("moved"):
@@ -227,7 +211,8 @@ def card(ui=None):
             elif key == "h":
                 _doctor(ui)
             elif key == "u":
-                message = _update(ui, version, previous)
+                if result := _update(version):
+                    return result  # This program is the old version now, and so is the gateway it would restart.
             elif key == "i":
                 with catalog.edit_config() as current:
                     current["imported"].pop("summary", None)

@@ -525,6 +525,8 @@ def _launch(a, tail, interactive):
     from dataclasses import replace
     from charmer import launch
     target = _target(a, interactive)
+    if isinstance(target, str):  # The card ended with an update.
+        return print(clean(target))
     if target is None:
         return
     target = replace(target, action="fork" if a.fork else target.action, profile=a.profile or target.profile,

@@ -46,6 +46,7 @@ from disk doesn't disable [network requests](security.md#network-requests).
 1. `charmer update --check` checks availability only. Run `charmer update`
    or press **u** on the card when offered. Review the size and versions.
    charmer verifies the release and gets any new Claude Code copy before switching.
+   After **u** the card closes, as it is still the old version.
 2. The running gateway still uses the old version. **Between turns**, run
    `charmer gateway restart`, then `charmer doctor`.
 3. Exit and resume existing sessions to use the new client, models and settings.
@@ -56,9 +57,10 @@ download Claude Code. For a disconnected machine, use the [local installer](#ins
 ### Go back one release
 
 `charmer update --rollback` swaps the current and previous installations.
-Check the version before confirming. Restart the gateway and run Doctor as
-above. This doesn't restore settings. A later update replaces the rollback
-choice. [Going back to 2.6.1](#go-back-to-261) takes extra steps.
+No key on screen does this. Check the version before confirming. Restart the
+gateway and run Doctor as above. This doesn't restore settings. A later update
+replaces the rollback choice. [Going back to 2.6.1](#go-back-to-261) takes
+extra steps.
 
 ## Coming from 2.6.1
 
