@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import charmer
-from charmer import catalog, creds, doctor, gateway, util
+from charmer import catalog, creds, discover, doctor, gateway, profiles, util
 
 
 class DoctorTest(unittest.TestCase):
@@ -23,7 +23,9 @@ class DoctorTest(unittest.TestCase):
         charmer.claude.verify.return_value = None
         charmer.launch.trust_needed.return_value = False
         charmer.profiles.default_name.return_value = "balanced"
+        charmer.profiles.disconnected.side_effect = profiles.disconnected
         charmer.discover.saved.return_value = {}
+        charmer.discover.listing_error.side_effect = discover.listing_error
         charmer.discover.check_stored.return_value = None
         charmer.discover.release_available.return_value = None
         charmer.discover.news.return_value = []
@@ -168,14 +170,20 @@ class DoctorTest(unittest.TestCase):
         self.check_rows([("profile", "block", "charmer profile default NAME")])
 
     def test_listing_errors_name_the_provider_and_fix_for_its_route(self):
+        with catalog.edit_config() as config:
+            config["providers"]["box"] = dict(name="Local", kind="openai", base_url="http://box.lan/v1")
         for provider, mode, code, fix in (
             ("kimi", "key", "401", "charmer providers set-key kimi"),
             ("openai", "key", "403", "charmer providers set-key openai"),
             ("openai", "account", "401", "charmer providers sign-in chatgpt"),
             ("anthropic", "account", "403", "charmer providers sign-in claude"),
+            ("box", "keyless", "401", "charmer models refresh"),
             ("mistral", "key", "404", "charmer models refresh"),
             ("mistral", "key", "unreachable", "charmer models refresh"),
         ):
+            with catalog.edit_config() as config:
+                if provider == "openai":
+                    config["providers"]["openai"] = {"via": mode}
             with self.subTest(provider=provider, mode=mode, code=code), \
                     patch.object(creds, "connected", return_value={provider: mode}):
                 charmer.discover.saved.return_value = {"errors": {provider: code}}

@@ -291,7 +291,8 @@ class Screens(unittest.TestCase):
             }
         cat = catalog.load()
         with patch.object(discover, "listing", return_value=[]) as listing:
-            for pid, mode, text in (("openai", "account", "signed in; not checked (it has no model list)"),
+            for pid, mode, text in (("openai", "account", "signed in; not checked (its model list does not use the sign-in)"),
+                                    ("anthropic", "account", "signed in; not checked (its model list does not use the sign-in)"),
                                     ("qwen", "key", "key set; not checked (it has no model list)"),
                                     ("openrouter", "key", "key set; not checked (its model list does not use the key)")):
                 result = screens._provider_action(self.ui, "t", cat, pid, mode, None)

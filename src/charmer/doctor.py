@@ -153,14 +153,10 @@ def run():
                 add("consent", "info", f"{name} will ask for confirmation at the next sign-in.")
             if name in errors:
                 code = errors[name]
-                detail = f"read (HTTP {code})" if code.isdigit() else "reached"
                 fix = "charmer models refresh"
-                if code in ("401", "403"):
-                    if mode == "key":
-                        fix = f"charmer providers set-key {name}"
-                    elif mode == "account":
-                        fix = "charmer providers sign-in " + provider["kind"].removesuffix("-account")
-                add("listing", "attention", f"{provider['name']}: could not be {detail}", fix)
+                if code in ("401", "403") and mode != "keyless":
+                    fix = profiles.disconnected(cat, name).fix
+                add("listing", "attention", f"{provider['name']}: {discover.listing_error(code)}", fix)
         if connected:
             if not any(m["lead"] and m["provider"] in connected for m in cat.models.values()):
                 add("lead", "block", "No connected lead model.", "connect a lead model in Providers and models")

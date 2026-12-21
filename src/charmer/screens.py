@@ -623,12 +623,6 @@ def _connect(ui, provider):
     return f"✓ Connected. Daily checks for new models are {daily} in Settings."
 
 
-def _listing_error(code):
-    if code == "unreachable":
-        return "could not be reached"
-    return f"could not be read (HTTP {code})"
-
-
 def _refresh(cat):
     def progress(provider, index, total):
         tui.status(f"Checking {provider}, {index} of {total}")
@@ -641,7 +635,7 @@ def _refresh(cat):
             failures.append("! " + code)
         else:
             fix = profiles.disconnected(cat, pid).fix if code in ("401", "403") else "u to retry"
-            failures.append(f"! {pid} {_listing_error(code)} · {fix}")
+            failures.append(f"! {pid} {discover.listing_error(code)} · {fix}")
     return "\n".join(failures) or "✓ Checked for new models."
 
 
@@ -684,23 +678,8 @@ def _provider_action(ui, key, cat, pid, mode, error):
             return f"✓ Disconnected {name}"
         return ""
     if key == "t":
-        if not mode:
-            raise profiles.disconnected(cat, pid)
-        listing = p.get("listing")
-        authenticated = listing["auth"] if listing else own and "key_name" in p
-        if not authenticated and mode != "keyless":
-            saved = "signed in" if mode == "account" else "key set"
-            reason = "its model list does not use the key" if listing else "it has no model list"
-            return f"! {name}: {saved}; not checked ({reason})"
-        tui.status(f"Checking {name}")
-        try:
-            count = len(discover.listing(pid, cat))
-        except (KeyError, ValueError, TypeError):
-            raise CharmerError(f"could not read the model list for {name}", "check the endpoint and key") from None
-        listed = f"{count} model{'s' if count != 1 else ''} listed"
-        if mode == "keyless":
-            return f"✓ {name}: reachable, {listed} (no key needed)"
-        return f"✓ {name}: connected, {listed}"
+        ok, text = discover.test_provider(pid, cat, mode, lambda label: tui.status(f"Checking {label}"))
+        return ("✓ " if ok else "! ") + text
     if not mode and "via" not in p or key == "e" and p.get("via") != "account":
         return _connect(ui, p)
     buttons = ["Close", "Add model" if mode else "Connect"]
@@ -774,7 +753,7 @@ def _providers(ui):
         cat, state = catalog.load(), discover.saved()
         connected, news = creds.connected(cat), discover.news()
         rows, entries = [], []
-        errors = {pid: _listing_error(code) for pid, code in state.get("errors", {}).items()
+        errors = {pid: discover.listing_error(code) for pid, code in state.get("errors", {}).items()
                   if pid not in ("release", "catalog")}
         for pid, provider in cat.providers.items():
             mode = connected.get(pid, "disabled" if provider["disabled"] else "not connected")

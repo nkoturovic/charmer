@@ -360,9 +360,8 @@ def _refresh(cat):
             _note(code)
             continue
         failed = True
-        issue = "could not be reached" if code == "unreachable" else f"could not be read (HTTP {code})"
         fix = profiles.disconnected(cat, provider).fix if code in ("401", "403") else "charmer models refresh"
-        _note(f"{cat.providers[provider]['name']}: {issue} · fix: {fix}")
+        _note(f"{cat.providers[provider]['name']}: {discover.listing_error(code)} · fix: {fix}")
     count = len(state["new"])
     print(f"{count} new model{'s' if count != 1 else ''}: charmer models new")
     return int(failed)
@@ -395,35 +394,6 @@ def _add(a, cat):
         raise CharmerError(exc.message, "change the value and run the command again") from None
     gateway.apply()
     print("Added provider", clean(a.id))
-
-
-def _test_provider(cat, pid):
-    from charmer import catalog, creds, discover, profiles
-    if pid not in cat.providers:
-        raise CharmerError("unknown provider", "charmer providers list")
-    connection = creds.connected(cat).get(pid)
-    if not connection:
-        raise profiles.disconnected(cat, pid)
-    provider = cat.providers[pid]
-    name = clean(provider["name"])
-    listing = provider.get("listing")
-    if not listing and "kind" in catalog.config()["providers"].get(pid, {}):
-        listing = {"auth": "key_name" in provider}  # Own servers default to /models.
-    if connection != "keyless" and not (listing and listing["auth"]):
-        status = "signed in" if connection == "account" else "key set"
-        public = listing or provider["kind"].endswith("-account")
-        reason = "its model list does not use the key" if public else "it has no model list"
-        print(f"{name}: {status}; not checked ({reason})")
-        return
-    _status(f"Checking the model list from {name}")
-    try:
-        count = len(discover.listing(pid, cat))
-    except (ValueError, TypeError, KeyError):
-        raise CharmerError("could not read the model list", "check the provider address") from None
-    if connection == "keyless":
-        print(f"{name}: reachable, {count} models listed (no key needed)")
-    else:
-        print(f"{name}: connected, {count} models listed")
 
 
 def _catalog(a):
@@ -472,7 +442,9 @@ def _catalog(a):
             _show_moved()
         return
     if a.verb == "test":
-        return _test_provider(cat, a.id)
+        print(discover.test_provider(a.id, cat, creds.connected(cat).get(a.id),
+                                     lambda name: _status(f"Checking the model list from {name}"))[1])
+        return
     provider = cat.providers.get(a.id)
     if a.verb in ("set-key", "rm-key"):
         if not provider or not provider.get("key_name"):

@@ -94,6 +94,39 @@ def listing(provider_id, cat, registry=None):
             and isinstance(row.get("id"), str) and re.fullmatch(r"[!-~]{1,128}", row["id"])]
 
 
+def listing_error(code):
+    return f"could not be read (HTTP {code})" if str(code).isdigit() else "could not be reached"
+
+
+def test_provider(pid, cat, mode, on_check=None):
+    from charmer import profiles
+    if pid not in cat.providers:
+        raise CharmerError("unknown provider", "charmer providers list")
+    if not mode:
+        raise profiles.disconnected(cat, pid)
+    provider = cat.providers[pid]
+    name = util.clean(provider["name"])
+    spec = provider.get("listing")
+    if not spec and "kind" in catalog.config()["providers"].get(pid, {}):
+        spec = {"auth": "key_name" in provider}  # Own servers default to /models.
+    if mode != "keyless" and not (spec and spec["auth"]):
+        state = "signed in" if mode == "account" else "key set"
+        public = spec or provider["kind"].endswith("-account")
+        auth = "sign-in" if mode == "account" else "key"
+        reason = f"its model list does not use the {auth}" if public else "it has no model list"
+        return False, f"{name}: {state}; not checked ({reason})"
+    if on_check:
+        on_check(name)
+    try:
+        count = len(listing(pid, cat))
+    except (ValueError, TypeError, KeyError):
+        fix = "check the provider address and key" if mode == "key" else "check the provider address"
+        raise CharmerError(f"could not read the model list for {name}", fix) from None
+    listed = f"{count} model{'s' if count != 1 else ''} listed"
+    detail = f"reachable, {listed} (no key needed)" if mode == "keyless" else f"connected, {listed}"
+    return True, f"{name}: {detail}"
+
+
 def saved():
     """What the last refresh stored: errors, new models, moved lines, the newest release."""
     return util.read_json(util.state_dir() / "refresh.json", {})

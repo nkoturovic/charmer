@@ -29,6 +29,8 @@ class CommandLine(unittest.TestCase):
         self.importer.needed.return_value = False
         self.discover.saved.side_effect = discover.saved
         self.discover.clear_moved.side_effect = discover.clear_moved
+        self.discover.listing_error.side_effect = discover.listing_error
+        self.discover.test_provider.side_effect = discover.test_provider
         self.profiles.disconnected.side_effect = profiles.disconnected
         self.profiles.OPTIONS = profiles.OPTIONS
         self.tui.run.side_effect = lambda screen, **options: screen()
@@ -482,33 +484,37 @@ assert "charmer.sessions" in sys.modules and "charmer.lineup" in sys.modules
 
     def test_provider_test_does_not_claim_to_check_unused_credentials(self):
         connections = {"anthropic": "account", "openrouter": "key", "qwen": "key"}
-        with patch.object(creds, "connected", return_value=connections):
-            for pid, expected in (("anthropic", "Anthropic: signed in; not checked (its model list does not use the key)"),
+        with patch.object(creds, "connected", return_value=connections), patch.object(discover, "listing") as listing:
+            for pid, expected in (("anthropic", "Anthropic: signed in; not checked (its model list does not use the sign-in)"),
                                   ("openrouter", "OpenRouter: key set; not checked (its model list does not use the key)"),
                                   ("qwen", "Qwen: key set; not checked (it has no model list)")):
                 self.assertEqual(self.invoke("providers", "test", pid, tty=True), expected + "\n")
-        self.discover.refresh_in_background.assert_not_called()
-        self.invoke("providers", "test", "kimi", status=1)
-        self.assertIn("fix: charmer providers set-key kimi", self.err)
-        self.discover.listing.assert_not_called()
+            self.discover.refresh_in_background.assert_not_called()
+            self.invoke("providers", "test", "kimi", status=1)
+            self.assertIn("fix: charmer providers set-key kimi", self.err)
+            listing.assert_not_called()
 
     def test_provider_test_distinguishes_own_servers_with_and_without_a_key(self):
         args = "--kind openai --url https://local.test/v1".split()
         self.invoke("providers", "add", "local", *args)
         self.invoke("providers", "add", "keyed", *args, "--key-name", "LOCAL_KEY")
         util.write_private(creds.key_path(), "LOCAL_KEY=fixture\n")
-        self.discover.listing.return_value = [object(), object()]
-        self.assertEqual(self.invoke("providers", "test", "local"), "local: reachable, 2 models listed (no key needed)\n")
-        self.assertEqual(self.invoke("providers", "test", "keyed"), "keyed: connected, 2 models listed\n")
-        self.assertEqual(self.discover.listing.call_count, 2)
+        with patch.object(discover, "listing", return_value=[object(), object()]) as listing:
+            self.assertEqual(self.invoke("providers", "test", "local"), "local: reachable, 2 models listed (no key needed)\n")
+            self.assertEqual(self.invoke("providers", "test", "keyed"), "keyed: connected, 2 models listed\n")
+            self.assertEqual(listing.call_count, 2)
+        with patch.object(discover, "listing", return_value=[object()]):
+            self.assertEqual(self.invoke("providers", "test", "local"), "local: reachable, 1 model listed (no key needed)\n")
 
     def test_provider_test_lists_models_when_authenticated(self):
-        self.discover.listing.return_value = [object(), object()]
-        with patch.object(creds, "connected", return_value={"kimi": "key"}):
-            self.assertEqual(self.invoke("providers", "test", "kimi"), "Kimi: connected, 2 models listed\n")
+        with patch.object(creds, "connected", return_value={"kimi": "key"}), \
+                patch.object(discover, "listing", return_value=[object()]) as listing:
+            self.assertEqual(self.invoke("providers", "test", "kimi"), "Kimi: connected, 1 model listed\n")
             self.assertIn("Checking the model list from Kimi", self.err)
-            self.assertEqual(self.discover.listing.call_args.args[0], "kimi")
-            self.discover.listing.side_effect = util.CharmerError("could not connect", "check the address")
+            self.assertEqual(listing.call_args.args[0], "kimi")
+            listing.return_value = [object(), object()]
+            self.assertEqual(self.invoke("providers", "test", "kimi"), "Kimi: connected, 2 models listed\n")
+            listing.side_effect = util.CharmerError("could not connect", "check the address")
             self.invoke("providers", "test", "kimi", status=1)
             self.assertIn("fix: check the address", self.err)
         self.gateway.token.assert_not_called()
