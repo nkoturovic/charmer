@@ -147,6 +147,18 @@ class Installed(Installation):
                     socket.create_connection(("127.0.0.2", self.port), 2).close()
         self.stop()
         self.assertEqual(self.status()["state"], "stopped")
+        # An account model missing from the pinned gateway's list passes every other check and fails at the first turn.
+        record = self.home / ".local/share/charmer/auth/claude-fixture.json"
+        record.write_text(json.dumps({"type": "claude", "email": "fake@example.invalid", "access_token": "fake",
+                                      "expired": "2099-01-01T00:00:00Z"}))
+        record.chmod(0o600)
+        self.command("gateway", "start")
+        with child([self.cm, "doctor", "--json"], cwd=self.project, env=self.env, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.PIPE, text=True) as p:
+            levels = {c["id"]: c["level"] for c in json.loads(p.communicate(timeout=20)[0])["checks"]}
+        self.assertEqual((levels.get("running"), levels.get("served")), ("ok", None))
+        self.stop()
+        record.unlink()
 
     def journey_05_foreign_port(self):
         self.command("providers", "add", "chat", "--kind", "openai", "--url", self.chat.url + "/v1")

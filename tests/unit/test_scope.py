@@ -40,7 +40,7 @@ class ScopeTest(unittest.TestCase):
             else:
                 self.assertEqual(hook["timeout"], 5)
                 self.assertNotIn("onFailure", hook)
-        self.assertEqual(scope.picker_models(self.folder), {"claude-opus-5-5", "charmer-sol-high"})
+        self.assertEqual(scope.picker_models(self.folder), {"claude-opus-5-6", "charmer-sol-high"})
         util.write_json(self.path, {"modelPicker": {"options": [{"model": "Aa[1M][1m]"}]}})
         self.assertEqual(scope.picker_models(self.folder), {"aa[1m]"})
 

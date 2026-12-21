@@ -4,12 +4,24 @@
     "version": "0.179.0",
     "user_agent": "codex-tui/0.179.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.179.0)"
   },
-  "gateway_models": {"codex": [], "claude": []},
+  "gateway_models": {"codex": [], "claude": [
+    {"id": "claude-opus-5-6", "object": "model", "created": 1797811200, "owned_by": "anthropic", "type": "claude",
+     "display_name": "Claude Opus 5.6", "context_length": 1000000, "max_completion_tokens": 128000,
+     "native_capabilities": {"web_search": true},
+     "thinking": {"zero_allowed": false, "dynamic_allowed": true, "levels": ["low", "medium", "high", "xhigh", "max"]},
+     "supportedInputModalities": ["text", "image"], "supportedOutputModalities": ["text"]},
+    {"id": "claude-sonnet-5-6", "object": "model", "created": 1797811200, "owned_by": "anthropic", "type": "claude",
+     "display_name": "Claude Sonnet 5.6", "context_length": 1000000, "max_completion_tokens": 128000,
+     "native_capabilities": {"web_search": true},
+     "thinking": {"zero_allowed": false, "dynamic_allowed": true, "levels": ["low", "medium", "high", "xhigh", "max"]},
+     "supportedInputModalities": ["text", "image"], "supportedOutputModalities": ["text"]}
+  ]},
   "providers": {
     "anthropic": {
       "name": "Anthropic", "family": "anthropic", "kind": "claude-account",
       "key": {"name": "PLATFORM_ANTHROPIC_API_KEY", "base_url": "https://api.anthropic.com"},
-      "passthrough": ["claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-fable-5-1"]
+      "passthrough": ["claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-fable-5-1",
+                      "claude-opus-5-5", "claude-sonnet-5-5"]
     },
     "openai": {
       "name": "OpenAI", "family": "openai", "kind": "chatgpt-account",
@@ -126,12 +138,12 @@
       "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
     },
     "opus": {
-      "provider": "anthropic", "wire": "claude-opus-5-5", "name": "Opus 5.5",
+      "provider": "anthropic", "wire": "claude-opus-5-6", "name": "Opus 5.6",
       "context": 1000000, "lead": true,
       "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
     },
     "sonnet": {
-      "provider": "anthropic", "wire": "claude-sonnet-5-5", "name": "Sonnet 5.5",
+      "provider": "anthropic", "wire": "claude-sonnet-5-6", "name": "Sonnet 5.6",
       "context": 1000000, "lead": true,
       "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"
     },

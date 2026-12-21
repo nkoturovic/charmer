@@ -30,7 +30,9 @@ class CatalogTest(unittest.TestCase):
         json.loads((DATA / "catalog.json").read_text(), object_pairs_hook=unique)
         cat = catalog.load()
         self.assertEqual((cat.serial, cat.codex["version"]), (1, "0.179.0"))
-        self.assertEqual(cat.gateway_models, {"claude": [], "codex": []})
+        # The pinned gateway does not know these yet. Drop an entry once its own list has it.
+        self.assertEqual([m["id"] for m in cat.gateway_models["claude"]], ["claude-opus-5-6", "claude-sonnet-5-6"])
+        self.assertEqual(cat.gateway_models["codex"], [])
         self.assertEqual((len(cat.providers), len(cat.presets), len(cat.models)), (8, 13, 27))
         self.assertEqual(cat.models["astra"]["context"], 922000)
         self.assertEqual(cat.models["astra-6.2"]["wire"], "gpt-6.2-astra")
@@ -263,7 +265,7 @@ class CatalogTest(unittest.TestCase):
     def test_selectors_and_payload_rules(self):
         cat = catalog.load()
         for key, expected, rule in (
-            ("opus", "claude-opus-5-5", None),
+            ("opus", "claude-opus-5-6", None),
             ("astra", "charmer-astra-max", ("codex", "reasoning.effort", "max")),
             ("kimi-code", "charmer-kimi-code-max", ("claude", "output_config.effort", "max")),
             ("mistral-flash", "charmer-mistral-flash", None),

@@ -29,7 +29,7 @@ class LiveProfileTest(unittest.TestCase):
         self.assertIn("/reload-plugins", result)
         lines = (self.folder / "lineup.md").read_text().splitlines()
         self.assertTrue(lines[2].startswith("Profile: economy ·"), lines[2])
-        self.assertIn("Opus 5.5 · ultracode ·", lines[lines.index("## Lead") + 1])
+        self.assertIn("Opus 5.6 · ultracode ·", lines[lines.index("## Lead") + 1])
 
     def test_no_subagents_profile_clears_flag_without_live_agent_rewrite(self):
         cat = catalog.load()
