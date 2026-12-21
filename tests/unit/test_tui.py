@@ -94,8 +94,8 @@ class Interface(unittest.TestCase):
         self.assertIn("↑↓ scroll", "".join(self.win.frames[1]))
         self.assertNotIn("Last line", "".join(self.win.frames[1]))
         self.assertIn("Last line", "".join(self.win.frames[-1]))
-        self.assertEqual(len(self.win.frames[-1][1]), 119)
-        self.assertIn("Providers", self.win.frames[-1][0])
+        self.assertEqual(len(self.win.frames[-1][1]), 118)
+        self.assertIn("Providers", self.win.frames[-1][1])
 
     def test_dialog_clears_parent_text_inside_and_beside_its_borders(self):
         self.win.feed("x\n")
@@ -105,7 +105,7 @@ class Interface(unittest.TestCase):
         box = [line for line in frame if line.lstrip().startswith(("┌", "│", "└"))]
         self.assertEqual(len(box), 4)
         self.assertNotIn("#", "".join(box))
-        self.assertIn("#", frame[2])
+        self.assertIn("#", frame[3])
 
     def test_input_edits_and_masks_even_when_unfocused(self):
         field = tui.TextInput(masked=True)
@@ -124,8 +124,8 @@ class Interface(unittest.TestCase):
         rows = [f"row {i}" for i in range(35)]
         rows[3] = "foo"
         self.assertEqual(tui.choose("Choose", rows), 3)
-        self.assertIn("› row 34", self.win.frames[3][21])
-        self.assertIn("› foo", self.win.frames[-1][3])
+        self.assertIn("› row 34", self.win.frames[3][20])
+        self.assertIn("› foo", self.win.frames[-1][4])
         self.assertNotIn("row 4", "".join(self.win.frames[-1]))
         self.win.feed("/none\x1bq")
         self.assertIsNone(tui.choose("Choose", rows))
@@ -134,7 +134,7 @@ class Interface(unittest.TestCase):
     def test_empty_list_names_next_key(self):
         self.win.feed("\nq")
         self.ui.show("Sessions", tui.List([], empty="No sessions yet. Esc goes back."), {"Enter": "resume"})
-        self.assertIn("Esc goes back", self.win.frames[-1][2])
+        self.assertIn("Esc goes back", self.win.frames[-1][3])
 
     def test_no_color_keeps_bold_and_reverse_and_columns_use_cells(self):
         with patch.dict(os.environ, NO_COLOR="1"), patch.object(curses, "use_default_colors") as colors:
@@ -143,13 +143,13 @@ class Interface(unittest.TestCase):
         items = tui.List([("界", "one"), ("é", "two")], header=("A", "B"))
         self.win.feed("q")
         ui.show("Profiles", items, {"Enter": "use"}, "✓ Ready", "✓ Saved")
-        self.assertTrue(self.win.styles[0][0] & curses.A_BOLD)
-        self.assertTrue(self.win.styles[2][2] & curses.A_DIM)
-        self.assertTrue(self.win.styles[-1][0] & curses.A_BOLD)
+        self.assertTrue(self.win.styles[1][2] & curses.A_BOLD)
+        self.assertTrue(self.win.styles[3][4] & curses.A_DIM)
+        self.assertTrue(self.win.styles[-2][2] & curses.A_BOLD)
         self.assertIn("› 界", self.win.focused())
-        self.assertEqual(self.win.grid[3].index("o"), self.win.grid[4].index("t"))
-        self.assertTrue(self.win.frames[-1][0].endswith("✓ Ready"))
-        self.assertEqual(self.win.frames[-1][-2], "✓ Saved")
+        self.assertEqual(self.win.grid[4].index("o"), self.win.grid[5].index("t"))
+        self.assertTrue(self.win.frames[-1][1].endswith("✓ Ready"))
+        self.assertEqual(self.win.frames[-1][-3], "  ✓ Saved")
 
     def test_no_color_flag_and_empty_environment_value(self):
         self.enterContext(patch.dict(os.environ, NO_COLOR=""))
@@ -164,8 +164,8 @@ class Interface(unittest.TestCase):
         keys = {letter: f"action {letter}" for letter in "abcdefghij"}
         self.win.feed("?\x1bj", "q")
         self.ui.show("Actions", tui.TextView("Body"), keys)
-        self.assertIn("? help", self.win.frames[0][-1])
-        self.assertNotIn("action j", self.win.frames[0][-1])
+        self.assertIn("? help", self.win.frames[0][-2])
+        self.assertNotIn("action j", self.win.frames[0][-2])
         self.assertIn("action j", "".join(self.win.frames[1]))
 
     def test_question_mark_is_text_in_filters_and_fields(self):
@@ -180,11 +180,11 @@ class Interface(unittest.TestCase):
         view = tui.TextView("\n".join(str(i) for i in range(40)))
         self.win.feed("q", curses.KEY_NPAGE, curses.KEY_END, "q")
         self.ui.show("Report", view, {})
-        self.assertEqual(self.win.frames[-1][-3], "↓ more · ↑↓ scroll")
-        self.assertTrue(self.win.styles[-3][0] & curses.A_DIM)
+        self.assertEqual(self.win.frames[-1][-4], "  ↓ more · ↑↓ scroll")
+        self.assertTrue(self.win.styles[-4][2] & curses.A_DIM)
         self.ui.show("Report", view, {})
-        self.assertEqual(self.win.frames[-2][2], "19")
-        self.assertEqual(self.win.frames[-1][-3], "39")
+        self.assertEqual(self.win.frames[-2][3], "  17")
+        self.assertEqual(self.win.frames[-1][-4], "  39")
         self.assertNotIn("↓ more", "".join(self.win.frames[-1]))
 
     def test_small_window_ignores_actions_until_resize_or_escape(self):
@@ -204,13 +204,13 @@ class Interface(unittest.TestCase):
         form.index = 0
         self.assertEqual(self.ui.show("Settings", form, {}), "Ctrl-S")
         self.assertEqual(form.values, {"Port": "1234", "Key": "qny7", "Enabled": "yes"})
-        self.assertIn("123", self.win.frames[-2][2])
-        self.assertIn("Use 1234", self.win.frames[-2][3])
-        self.assertIn("****", self.win.frames[-2][4])
+        self.assertIn("123", self.win.frames[-2][3])
+        self.assertIn("Use 1234", self.win.frames[-2][4])
+        self.assertIn("****", self.win.frames[-2][5])
         self.assertNotIn("qny7", "".join(self.win.writes))
 
     def test_clean_clip_and_ascii(self):
-        tui.put(self.win, 23, 74, "a\x1b\x07‮界ébc")
+        tui.put(self.win, 23, 73, "a\x1b\x07‮界ébc")
         self.assertEqual(self.win.writes[-1], "a界é…")
         with patch.object(tui, "_UTF8", False):
             tui.put(self.win, 0, 0, "✓ ! ✗ › ● ○ ─ ·")
@@ -224,7 +224,30 @@ class Interface(unittest.TestCase):
         self.assertIn("[ Close ]", "".join(self.win.frames[0]))
         self.assertIn("Next step", "".join(self.win.frames[0]))
         tui.status("Checking \x1bprovider, 2 of 4")
-        self.assertEqual(self.win.frames[-1][-2], "Checking provider, 2 of 4 · Ctrl-C cancels")
+        self.assertEqual(self.win.frames[-1][-3], "  Checking provider, 2 of 4 · Ctrl-C cancels")
+
+    def test_outer_margins_and_dialog_fit(self):
+        for size in ((24, 80), (35, 120)):
+            with self.subTest(size=size):
+                self.win.size = size
+                inner = size[1] - 4
+                self.win.feed("q")
+                self.ui.show("Frame", tui.TextView("Body"), {"a": "act"}, "✓ Ready", "m" * inner, footer="f" * size[1])
+                self.assertEqual((self.win.frames[-1][0], self.win.frames[-1][-1]), ("", ""))
+                self.assertEqual(self.win.frames[-1][2], "  " + "─" * inner)
+                self.assertEqual(self.win.frames[-1][-4], "  " + "f" * (inner - 1) + "…")
+                self.assertTrue(all((r[:2], r[-2:]) == ([" ", " "], [" ", " "]) for r in self.win.grid))
+        self.win.size = (24, 80)
+        self.win.feed("\n\n")
+        tui.Dialog("Help", "\n".join(f"item {i}" for i in range(16))).run(self.ui)
+        self.assertNotIn("↓ more", "".join(self.win.frames[-1]))
+        tui.Dialog("Tall", "\n".join(f"line {i}" for i in range(30))).run(self.ui)
+        self.assertEqual((self.win.frames[-1][0], self.win.frames[-1][-1]), ("", ""))
+        self.assertTrue(self.win.frames[-1][2].startswith("   ┌") and self.win.frames[-1][21].startswith("   └"))
+        self.assertTrue(all((r[:2], r[-2:]) == ([" ", " "], [" ", " "]) for r in self.win.grid))
+        self.win.size = (10, 20)
+        self.assertFalse(self.ui.paint())
+        self.assertTrue(all((r[:2], r[-2:]) == ([" ", " "], [" ", " "]) for r in self.win.grid))
 
     @patch.object(os, "isatty", return_value=True)
     def test_finite_getch_preserves_utf8_prefix_across_timeout_and_resize(self, _):

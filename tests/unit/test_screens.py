@@ -34,7 +34,7 @@ class Screens(unittest.TestCase):
         with patch.object(launch, "perform") as perform, patch.object(launch, "trust_step") as trust:
             target = self.play("\t", curses.KEY_LEFT, "\n")
         self.assertEqual(target, launch.Target(profile="balanced", interactive=True))
-        self.assertIn("2 of 7", self.win.frames[1][0])
+        self.assertIn("2 of 7", self.win.frames[1][1])
         body = "\n".join(self.win.frames[0])
         for label in ("Lead", "Window", "not bound", "Review", "Folder", "trust"):
             self.assertIn(label, body)
@@ -44,15 +44,15 @@ class Screens(unittest.TestCase):
     def test_openai_card_keeps_state_and_signals_hidden_notes(self):
         self.verify.side_effect = util.CharmerError("Missing client")
         with patch.object(creds, "connected", return_value={"openai": "account"}):
-            self.play(curses.KEY_END, (40, 120), "q")
+            self.play(curses.KEY_END, (40, 124), "q")
         small, end, large = self.win.frames
         state = f"✗ Claude Code {claude.pin().version} is not installed yet · Enter gets it"
-        self.assertEqual(small[-2], state)
-        self.assertEqual(end[-2], state)
-        self.assertIn("balanced · profile 1 of 7", small[0])
-        self.assertIn("No agent: designer (the lead does this work)", small)
+        self.assertEqual(small[-3], "  " + state)
+        self.assertEqual(end[-3], "  " + state)
+        self.assertIn("balanced · profile 1 of 7", small[1])
+        self.assertIn("  No agent: designer (the lead does this work)", small)
         for note in ("Same-family review (openai)", "Claude Code will ask once to trust"):
-            self.assertTrue(note in "\n".join(small) or "↓ more · ↑↓ scroll" in small)
+            self.assertTrue(note in "\n".join(small) or "  ↓ more · ↑↓ scroll" in small)
             self.assertIn(note, "\n".join(end))
         text = " ".join(large)
         self.assertNotIn("cm-", text)
@@ -61,7 +61,7 @@ class Screens(unittest.TestCase):
         self.assertIn("implementer → reviewer (high stakes: reviewer-strong)", text)
         self.assertIn("implementer-strong, lead → reviewer-strong", text)
         for key in ("d direct", "h doctor", "o settings", "? help"):
-            self.assertIn(key, large[-1])
+            self.assertIn(key, large[-2])
 
     def test_more_notes_scroll_and_only_a_blocked_card_has_a_state_line(self):
         moved = {f"model-{i}": ["old", "new"] for i in range(8)}
@@ -69,21 +69,21 @@ class Screens(unittest.TestCase):
         with patch.object(creds, "connected", return_value={"openai": "account"}):
             self.play(curses.KEY_END, "q")
         first, last = self.win.frames
-        self.assertEqual(first[-3], "↓ more · ↑↓ scroll")
-        self.assertEqual(last[-3], "model-7 is now new (was old)")
-        self.assertEqual((first[-2], last[-2]), ("", ""))
-        self.assertIn("! Attention", last[0])
+        self.assertEqual(first[-4], "  ↓ more · ↑↓ scroll")
+        self.assertEqual(last[-4], "  model-7 is now new (was old)")
+        self.assertEqual((first[-3], last[-3]), ("", ""))
+        self.assertIn("! Attention", last[1])
         self.assertNotIn("moved", discover.saved())
 
     def test_card_only_sends_disconnected_profiles_to_providers(self):
         with catalog.edit_config() as doc:
             doc["profiles"]["broken"] = {"lead": "removed"}
         self.play(curses.KEY_LEFT, "\nqq")
-        self.assertIn("unknown model: removed · e edits this profile", self.win.frames[1][-2])
-        self.assertIn("Edit broken", self.win.frames[2][0])
+        self.assertIn("unknown model: removed · e edits this profile", self.win.frames[1][-3])
+        self.assertIn("Edit broken", self.win.frames[2][1])
         with patch.object(creds, "connected", return_value={}):
             self.play("q")
-        self.assertIn("No provider is connected · c opens Providers", self.win.frames[-1][-2])
+        self.assertIn("No provider is connected · c opens Providers", self.win.frames[-1][-3])
 
     def test_action_file_errors_leave_the_current_screen_open(self):
         profiles.copy("balanced", "mine")
@@ -100,10 +100,10 @@ class Screens(unittest.TestCase):
             with self.subTest(action=action), patch.object(module, action, side_effect=failure):
                 self.win.frames.clear()
                 self.assertIsNone(self.play(keys))
-                frame = next(f for f in self.win.frames if f[-2] == "✗ Permission denied: filename")
-                self.assertIn(title, frame[0])
+                frame = next(f for f in self.win.frames if f[-3] == "  ✗ Permission denied: filename")
+                self.assertIn(title, frame[1])
                 if action == "_settings":
-                    self.assertIn("! Attention", frame[0])
+                    self.assertIn("! Attention", frame[1])
 
     def test_missing_client_precedes_provider_connection(self):
         self.verify.side_effect = util.CharmerError("Get a copy.")
@@ -111,11 +111,11 @@ class Screens(unittest.TestCase):
             with patch.object(creds, "connected", return_value={}):
                 self.play("\n\nq")
         ensure.assert_called_once()
-        self.assertIn("Blocked", self.win.frames[0][0])
+        self.assertIn("Blocked", self.win.frames[0][1])
         self.assertIn("[ Download ]", "".join(self.win.frames[2]))
         with patch.object(claude, "verify"), patch.object(creds, "connected", return_value={}):
             self.play("\nqq")
-        self.assertIn("Providers and models", self.win.frames[-2][0])
+        self.assertIn("Providers and models", self.win.frames[-2][1])
 
     def test_import_notice_dismissal_and_update(self):
         with catalog.edit_config() as doc:
@@ -125,7 +125,7 @@ class Screens(unittest.TestCase):
                 self.play("iu\nq")
         self.assertIn("Imported example", "".join(self.win.frames[0]))
         self.assertEqual(catalog.config()["imported"], {"from": "2.6.1"})
-        self.assertIn("Updated", self.win.frames[-1][-2])
+        self.assertIn("Updated", self.win.frames[-1][-3])
 
     def test_profile_copy_default_rename_remove(self):
         self.play("pnmine\n rnew\nx\nx yqq")
@@ -167,8 +167,8 @@ class Screens(unittest.TestCase):
         self.assertIn("opus, then astra", "\n".join(self.win.frames[1]))
         details = "\n".join(self.win.frames[2])
         self.assertIn(f"Claude Code session ID: {rec['runtime_id']}", details)
-        self.assertIn("Folder: ", details)
-        roles = "\n".join(next(f for f in self.win.frames if "Choose an agent" in f[0]))
+        self.assertIn("Folder:", details)
+        roles = "\n".join(next(f for f in self.win.frames if "Choose an agent" in f[1]))
         self.assertIn("implementer-light", roles)
         self.assertNotIn("cm-", roles)
 
@@ -177,7 +177,7 @@ class Screens(unittest.TestCase):
         rec["lead"] = "charmer-mistral-nano-high[1m]"
         sessions.save(rec)
         self.play("se", curses.KEY_END, "\n/flash\n\nqq")
-        picker = "\n".join(next(f for f in self.win.frames if "Choose a lead" in f[0]))
+        picker = "\n".join(next(f for f in self.win.frames if "Choose a lead" in f[1]))
         self.assertRegex(picker, r"mistral-large\s+[\d,]+\s+medium")  # opens on the session's lead and effort
         saved = sessions.load(rec["id"])
         self.assertEqual((saved["lineup"], saved["lead"], saved["no_subagents"]), ({"agents": {}, "lead": "mistral-flash:high"}, None, True))
@@ -240,9 +240,9 @@ class Screens(unittest.TestCase):
         screens._model_form(self.ui, catalog.load(), "mistral", found)
         self.assertIn("Short name: future", "\n".join(self.win.frames[0]))
         form = self.win.frames[-1]
-        self.assertTrue(form[2].startswith("Short name"))
-        self.assertTrue(form[8].startswith("Efforts"))
-        self.assertIn("! list the model's effort names", form[9])
+        self.assertTrue(form[3].startswith("  Short name"))
+        self.assertTrue(form[9].startswith("  Efforts"))
+        self.assertIn("! list the model's effort names", form[10])
 
     def test_refresh_test_and_add_detected_model(self):
         found = discover.Found("mistral", "future", "Future", 300000, ["high"])
@@ -269,7 +269,7 @@ class Screens(unittest.TestCase):
             self.play("cuqq")
         self.assertIn("Checking mistral, 2 of 4 · Ctrl-C cancels", self.win.writes)
         row = self.win.frames[-2]
-        self.assertIn("! kimi could not be read (HTTP 401) · charmer providers set-key kimi", row[-2])
+        self.assertIn("! kimi could not be read (HTTP 401) · charmer providers set-key kimi", row[-3])
         self.assertIn("could not be read (HTTP 401)", next(line for line in row if "Kimi" in line))
         self.assertNotIn("✓ Checked for new models.", self.win.writes)
 
@@ -342,7 +342,7 @@ class Screens(unittest.TestCase):
             self.play("sv\x1b\x1b", "d\x1b", "q")
         card = self.win.frames[0]
         details = next(f for f in self.win.frames if "Next resume:" in "\n".join(f))
-        picker = "\n".join(next(f for f in self.win.frames if "Direct" in f[0]))
+        picker = "\n".join(next(f for f in self.win.frames if "Direct" in f[1]))
         pairs = (
             ("Lead", "anthropic (sub)"),
             ("analyst", "kimi (plan)"),
@@ -367,9 +367,22 @@ class Screens(unittest.TestCase):
         self.assertNotIn("Served:", dialog)
 
     def test_settings_retry_and_restart_notice(self):
-        self.play("o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
+        self.play("o", *(["\t"] * 5), "\x7f\x7f50\x13\x1b", "o\t\x7f\x7f\x7f\x7f\x7f9\x13876\x13q")
+        self.assertTrue(any("! compact_percent must be a whole number from 60 to 95" in "\n".join(f) for f in self.win.frames))
         self.assertEqual(catalog.config()["settings"]["port"], 9876)
-        self.assertIn("Restart the gateway", self.win.frames[-1][-2])
+        self.assertIn("Restart the gateway", self.win.frames[-1][-3])
+
+    def test_card_help_fit_and_long_effort_separation(self):
+        with catalog.edit_config() as doc:
+            doc["models"]["custom-long"] = dict(
+                name="Custom", provider="mistral", wire="custom-long", context=200000,
+                efforts=["extra-high"], default_effort="extra-high", lead=True,
+            )
+            doc["profiles"]["long"] = {"lead": "custom-long", "agents": {"cm-analyst": "custom-long:extra-high"}}
+            doc["settings"]["default_profile"] = "long"
+        self.play("?\x1bq")
+        self.assertIn("extra-high mistral (api)", "\n".join(self.win.frames[0]))
+        self.assertNotIn("↓ more", "\n".join(self.win.frames[1]))
 
     def test_line_fallback(self):
         sessions.save(sessions.new(Path.cwd(), profile="balanced"))

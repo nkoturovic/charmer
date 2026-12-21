@@ -124,13 +124,13 @@ def _lineup(lineup, cat, connected):
         if agent := lineup.agents.get(role):
             name = tui._clip(agent.name, 27)
             model = name + " " * (28 - util.cells(name))
-            details = f"{model}{agent.effort or 'default':12}{agent.provider} ({_tag(agent.provider, cat, connected)})"
+            details = f"{model}{agent.effort or 'default':9} {agent.provider} ({_tag(agent.provider, cat, connected)})"
         elif role in lineup.unbound:
             details = "not bound · " + lineup.unbound[role]
         else:
             missing.append(label)
             continue
-        lines.append(f"{label:21}{details}")
+        lines.append(f"{label:20}{details}")
     if missing:
         lines.append("No agent: " + ", ".join(missing) + " (the lead does this work)")
     return lines + ["", _review(lineup, cat)]

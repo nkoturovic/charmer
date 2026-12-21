@@ -17,6 +17,7 @@ except ImportError:
     curses = None
 
 _ui = None
+_PX, _PY = 2, 1
 _UTF8 = codecs.lookup(locale.getencoding()).name == "utf-8"
 _ASCII = str.maketrans({"✓": "ok", "✗": "x", "›": ">", "●": "*", "○": "o", "─": "-", "·": "-",
                         "┌": "+", "┐": "+", "└": "+", "┘": "+", "│": "|", "×": "x", "…": "~",
@@ -106,10 +107,9 @@ def _clip(text, width):
 
 def put(win, y, x, text, style=0):
     rows, cols = win.getmaxyx()
-    if 0 <= y < rows and 0 <= x < cols - 1:
-        # The bottom-right cell raises even when the write succeeds.
+    if 0 <= y < rows and 0 <= x < cols - _PX:
         with suppress(curses.error):
-            win.addstr(y, x, _clip(_text(text), cols - x - 1), style)
+            win.addstr(y, x, _clip(_text(text), cols - _PX - x), style)
 
 
 def _move(key, index, last, page):
@@ -159,46 +159,48 @@ class Frame:
                 if char:
                     return char
 
-    def draw(self, rows, width):
+    def draw(self, rows, cols):
         win = self.win
-        state = _text(self.state)
-        right = width - util.cells(state)
-        put(win, 0, 0, _clip(_text(f"charmer {__version__} · {self.title}"), right - 1), curses.A_BOLD)
-        put(win, 0, right, state, self.colors.get(self.state[:1], 0))
-        put(win, 1, 0, "─" * width, curses.A_DIM)
+        width = cols - 2 * _PX
+        state = _clip(_text(self.state), width)
+        right = _PX + width - util.cells(state)
+        put(win, _PY, _PX, _clip(_text(f"charmer {__version__} · {self.title}"), right - _PX - bool(state)), curses.A_BOLD)
+        if state:
+            put(win, _PY, right, state, self.colors.get(self.state[:1], 0))
+        put(win, _PY + 1, _PX, "─" * width, curses.A_DIM)
         mark = self.message[:1]
-        put(win, rows - 2, 0, self.message)
+        put(win, rows - _PY - 2, _PX, self.message)
         if mark in self.colors:
-            put(win, rows - 2, 0, mark, self.colors[mark])
-        height = rows - 4
+            put(win, rows - _PY - 2, _PX, mark, self.colors[mark])
+        height = rows - 2 * _PY - 4
         if self.footer:
             height -= 1
-            put(win, rows - 3, 0, self.footer)
-        self.body.draw(win, 2, 0, width, height)
-        x = 0
+            put(win, rows - _PY - 3, _PX, self.footer)
+        self.body.draw(win, _PY + 2, _PX, width, height)
+        x = _PX
         for key, label in self.keys.items():
             size = util.cells(_text(f"{key} {label} · "))
-            if x + size + 6 > width:
+            if x + size + 6 > _PX + width:
                 break
-            put(win, rows - 1, x, key, curses.A_BOLD)
-            put(win, rows - 1, x + util.cells(_text(key)), f" {label} · ")
+            put(win, rows - _PY - 1, x, key, curses.A_BOLD)
+            put(win, rows - _PY - 1, x + util.cells(_text(key)), f" {label} · ")
             x += size
-        put(win, rows - 1, x, "?", curses.A_BOLD)
-        put(win, rows - 1, x + 1, " help")
+        put(win, rows - _PY - 1, x, "?", curses.A_BOLD)
+        put(win, rows - _PY - 1, x + 1, " help")
 
     def paint(self, dialog=None):
         rows, cols = self.win.getmaxyx()
         self.win.erase()
         if rows < 24 or cols < 80:
             msg = f"Make the window at least 80×24 (now {cols}×{rows}), or press Esc."
-            lines = list(TextView(msg).wrap(max(1, cols - 1)))
+            lines = list(TextView(msg).wrap(max(1, cols - 2 * _PX)))
             for i, line in enumerate(lines):
                 put(self.win, (rows - len(lines)) // 2 + i, (cols - len(line)) // 2, line)
             return False
         if self.body:
-            self.draw(rows, cols - 1)
+            self.draw(rows, cols)
         if dialog:
-            dialog.draw(self.win, rows, cols - 1)
+            dialog.draw(self.win, rows, cols)
         return True
 
     def read(self, dialog=None):
@@ -215,7 +217,8 @@ class Frame:
         self.keys = {**keys, "Esc": keys.get("Esc", "back"), **body.keys}
         self.message = message or footer
         self.footer = footer if message else ""
-        if "\n" in message or util.cells(_text(message)) >= self.win.getmaxyx()[1]:
+        width = self.win.getmaxyx()[1] - 2 * _PX
+        if message and ("\n" in message or util.cells(_text(message)) > width):
             self.message, self.footer = footer, ""
             Dialog(title, message).run(self)
         while True:
@@ -380,12 +383,13 @@ class Dialog:
         self.focus = -1 if field else focus
 
     def draw(self, win, rows, cols):
-        width = min(cols - 8, 70)
-        height = min(rows - 6, len(self.body.lines(width)) + 1 + bool(self.field))
+        inner = cols - 2 * _PX
+        width = min(inner - 4, 70)
+        height = min(rows - 2 * _PY - 4, len(self.body.lines(width)) + 1 + bool(self.field))
         y, x = (rows - height) // 2, (cols - width) // 2
         # Clear the backing rows so fragments of the parent don't touch either border.
         for row in range(y - 1, y + height + 1):
-            put(win, row, 0, " " * cols)
+            put(win, row, _PX, " " * inner)
         put(win, y - 1, x - 2, "┌" + "─" * (width + 2) + "┐")
         put(win, y - 1, x - 1, f" {_clip(_text(self.title), width)} ", curses.A_BOLD)
         for i in range(height):
@@ -400,7 +404,8 @@ class Dialog:
             hint = "Tab or ←→ focus · Enter choose · Esc cancel"
             if not self.field and len(self.buttons) == 2:
                 hint += f" · y {self.buttons[1]} · n cancel"
-        put(win, rows - 1, 0, hint.ljust(cols), curses.A_BOLD)
+        bar = _clip(_text(hint), inner)
+        put(win, rows - _PY - 1, _PX, bar + " " * (inner - util.cells(bar)), curses.A_BOLD)
         right = x + width
         for i in reversed(range(len(self.buttons))):
             label = f"[ {self.buttons[i]} ]"
@@ -449,7 +454,7 @@ class Form:
             put(win, y, x, name, curses.A_BOLD if i == self.index else 0)
             field.draw(win, y, x + indent, width - indent, i == self.index)
             if name in self.errors:
-                put(win, y + 1, x + indent, "! " + self.errors[name])
+                put(win, y + 1, x + 2, "! " + self.errors[name])
             elif name in self.hints:
                 put(win, y + 1, x + indent, self.hints[name], curses.A_DIM)
             y += 2
@@ -507,8 +512,9 @@ def status(text):
         win = _ui.win
         if _ui.paint():
             rows, cols = win.getmaxyx()
-            put(win, rows - 2, 0, " " * (cols - 1))
-            put(win, rows - 2, 0, _clip(_text(text), cols - 1 - len(suffix)) + suffix)
+            width = cols - 2 * _PX
+            put(win, rows - _PY - 2, _PX, " " * width)
+            put(win, rows - _PY - 2, _PX, _clip(_text(text), width - util.cells(suffix)) + suffix)
         win.refresh()
     else:
         print(_text(text) + suffix, file=sys.stderr, flush=True)
