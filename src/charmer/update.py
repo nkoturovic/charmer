@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import NamedTuple
 
@@ -185,7 +185,8 @@ def _staging():
         except (OSError, tarfile.TarError, EOFError, subprocess.TimeoutExpired) as exc:
             raise CharmerError(f"installation failed: {util.clean(exc)}", "check the files and free space") from None
         finally:
-            shutil.rmtree(work)
+            with suppress(OSError):  # What stays behind does no harm. It must not make a finished update look failed.
+                shutil.rmtree(work)
 
 
 def _switch(root, old, new):

@@ -367,6 +367,7 @@ class Releases(Home):
             ("removing old clients", mock.patch.object(claude, "prune", side_effect=KeyboardInterrupt), True),
             ("removing the download", mock.patch.object(shutil, "rmtree", side_effect=KeyboardInterrupt), True),
             ("an old version stays", mock.patch.object(claude, "prune", side_effect=denied), True),
+            ("the download stays", mock.patch.object(shutil, "rmtree", side_effect=denied), True),
         ):
             with self.subTest(name):
                 remove(self.root)
